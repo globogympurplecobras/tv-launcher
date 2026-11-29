@@ -8,6 +8,7 @@ object Prefs {
     private const val UNSPLASH_KEY = "unsplash_key"
     private const val TMDB_KEY = "tmdb_key"
     private const val STREMIO_KEY = "stremio_auth"
+    private const val DOCK_APPS = "dock_apps"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -30,5 +31,21 @@ object Prefs {
 
     fun setTmdbKey(context: Context, key: String) {
         prefs(context).edit().putString(TMDB_KEY, key.trim()).apply()
+    }
+
+    /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */
+    fun dockApps(context: Context): List<String> {
+        val saved = prefs(context).getString(DOCK_APPS, null)?.split(",")?.map { it.trim() }
+        return List(DOCK_SLOTS) { i -> saved?.getOrNull(i)?.takeIf { it.isNotBlank() } ?: DefaultDockApps[i] }
+    }
+
+    /** Puts [packageName] in [slot]. If that app was already in another slot, the two swap places. */
+    fun setDockApp(context: Context, slot: Int, packageName: String): List<String> {
+        val current = dockApps(context).toMutableList()
+        val existing = current.indexOf(packageName)
+        if (existing >= 0 && existing != slot) current[existing] = current[slot]
+        current[slot] = packageName
+        prefs(context).edit().putString(DOCK_APPS, current.joinToString(",")).apply()
+        return current
     }
 }

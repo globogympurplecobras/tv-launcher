@@ -15,11 +15,14 @@ data class AppEntry(
     val icon: ImageBitmap?,
 )
 
-/** Apps pinned to the dock, in this order, when they are installed. */
-val FavouritePackages = listOf(
+/** The dock has four app slots. Hold OK (or press Menu) on one to swap it for another app. */
+const val DOCK_SLOTS = 4
+
+/** What the four dock slots start as, before anything is swapped. */
+val DefaultDockApps = listOf(
     "com.stremio.one",
     "com.google.android.youtube.tv",
-    "com.netflix.ninja",
+    "com.dazn",
     "bbc.iplayer.android",
 )
 

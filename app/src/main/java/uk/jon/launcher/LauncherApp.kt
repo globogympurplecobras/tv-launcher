@@ -56,6 +56,9 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
     val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var showAllApps by remember { mutableStateOf(false) }
+    var dockApps by remember { mutableStateOf(Prefs.dockApps(context)) }
+    // Which dock slot is being swapped (0-3), or null when not choosing.
+    var swapSlot by remember { mutableStateOf<Int?>(null) }
     val version = remember { AppRepository.versionName(context) }
 
     // Rows start from what's saved on the device, so they appear instantly (and offline).
@@ -68,11 +71,15 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
     }
     // Pressing Home always brings you back to the main screen.
-    LaunchedEffect(homeTick) { showAllApps = false }
+    LaunchedEffect(homeTick) {
+        showAllApps = false
+        swapSlot = null
+    }
 
     // Back closes "All apps". On the home screen it does nothing (unless opened as a normal app for testing).
     BackHandler {
         when {
+            swapSlot != null -> swapSlot = null
             showAllApps -> showAllApps = false
             !isHome -> onExit()
         }
@@ -137,8 +144,22 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
             val photo = bg.photo
             if (photo != null) PhotoWallpaper(photo) else LandscapeWallpaper(bg.phase)
         }
-        if (showAllApps) {
+        val slot = swapSlot
+        if (slot != null) {
+            val current = apps.firstOrNull { it.packageName == dockApps[slot] }?.label
             AllAppsScreen(
+                title = "Choose an app for dock slot ${slot + 1}",
+                subtitle = (if (current != null) "Replaces $current. " else "") + "Press Back to cancel.",
+                apps = apps,
+                onLaunch = { pkg ->
+                    dockApps = Prefs.setDockApp(context, slot, pkg)
+                    swapSlot = null
+                },
+            )
+        } else if (showAllApps) {
+            AllAppsScreen(
+                title = "All apps",
+                subtitle = null,
                 apps = apps,
                 onLaunch = { AppRepository.launch(context, it) },
             )
@@ -146,6 +167,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
             HomeScreen(
                 now = now,
                 apps = apps,
+                dockApps = dockApps,
                 continueItems = continueItems,
                 trending = trending,
                 stremioLinked = stremioLinked,
@@ -167,13 +189,14 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 },
                 onAllApps = { showAllApps = true },
                 onSettings = { AppRepository.openSettings(context) },
+                onSwapDockSlot = { swapSlot = it },
             )
         }
     }
 }
 
 @Composable
-private fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (String) -> Unit) {
+private fun AllAppsScreen(title: String, subtitle: String?, apps: List<AppEntry>, onLaunch: (String) -> Unit) {
     val firstFocus = remember { FocusRequester() }
     val columns = 5
 
@@ -185,9 +208,13 @@ private fun AllAppsScreen(apps: List<AppEntry>, onLaunch: (String) -> Unit) {
             .padding(horizontal = 48.dp, vertical = 33.dp),
     ) {
         BasicText(
-            text = "All apps",
+            text = title,
             style = TextStyle(color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold),
         )
+        if (subtitle != null) {
+            Spacer(Modifier.height(6.dp))
+            BasicText(subtitle, style = TextStyle(color = Ink, fontSize = 16.sp))
+        }
         Spacer(Modifier.height(18.dp))
         if (apps.isEmpty()) {
             BasicText("Loading apps…", style = TextStyle(color = Ink, fontSize = 16.sp))

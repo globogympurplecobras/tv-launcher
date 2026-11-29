@@ -27,7 +27,7 @@ data class ContinueItem(
  */
 object Stremio {
     const val PACKAGE = "com.stremio.one"
-    private const val MAX_ITEMS = 12
+    private const val MAX_ITEMS = 30
 
     private fun cacheFile(context: Context) = File(context.filesDir, "stremio-library.json")
 
@@ -55,20 +55,25 @@ object Stremio {
         val found = mutableListOf<Pair<String, ContinueItem>>()
         for (i in 0 until items.length()) {
             val o = items.optJSONObject(i) ?: continue
-            if (o.optBoolean("removed") || o.optBoolean("temp")) continue
+            // Same rule as Stremio's own "Continue watching" (stremio-core is_in_continue_watching):
+            // not type "other", in the library OR watched without adding it ("temp" items are
+            // flagged removed but still count), and a resume point saved. Stremio sets the resume
+            // point to 1ms on the next episode when one finishes, so "up next" episodes show too.
+            val removed = o.optBoolean("removed")
+            val temp = o.optBoolean("temp")
+            if (removed && !temp) continue
             val type = o.optString("type")
-            if (type != "movie" && type != "series") continue
+            if (type.isBlank() || type == "other") continue
             val state = o.optJSONObject("state") ?: continue
             val offset = state.optLong("timeOffset", 0L)
             val duration = state.optLong("duration", 0L)
             if (offset <= 0L) continue
-            if (duration > 0L && offset > duration * 0.95) continue // basically finished
 
             val id = o.optString("_id")
             if (id.isBlank()) continue
             val videoId = state.cleanString("video_id") ?: id
             val poster = o.cleanString("poster")
-            found += (state.cleanString("lastWatched") ?: "") to ContinueItem(
+            found += (state.cleanString("lastWatched") ?: o.cleanString("_mtime") ?: "") to ContinueItem(
                 id = id,
                 type = type,
                 name = o.optString("name", "Untitled"),
@@ -84,7 +89,9 @@ object Stremio {
     }
 
     private fun describe(type: String, videoId: String, offset: Long, duration: Long): String {
-        val left = if (duration > offset) {
+        val left = if (offset <= 1_000L) {
+            "Up next"
+        } else if (duration > offset) {
             val minutes = ((duration - offset) / 60_000L).toInt()
             if (minutes >= 60) "${minutes / 60}h ${"%02d".format(minutes % 60)}m left" else "${minutes.coerceAtLeast(1)} min left"
         } else {

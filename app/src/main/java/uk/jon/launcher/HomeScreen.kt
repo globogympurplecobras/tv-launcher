@@ -50,6 +50,7 @@ private val TrendingTop = 312.dp   // 460px from top, minus the 33dp top margin
 fun HomeScreen(
     now: LocalDateTime,
     apps: List<AppEntry>,
+    dockApps: List<String>,
     continueItems: List<ContinueItem>,
     trending: List<TrendingItem>,
     stremioLinked: Boolean,
@@ -62,8 +63,10 @@ fun HomeScreen(
     onTrending: (TrendingItem) -> Unit,
     onAllApps: () -> Unit,
     onSettings: () -> Unit,
+    onSwapDockSlot: (Int) -> Unit,
 ) {
-    val favourites = FavouritePackages.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
+    // Slot number goes with each app so a swap replaces the right one (apps not installed are skipped).
+    val favourites = dockApps.mapIndexedNotNull { slot, pkg -> apps.firstOrNull { it.packageName == pkg }?.let { slot to it } }
     val firstContinue = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
 
@@ -133,10 +136,11 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            favourites.forEachIndexed { index, app ->
+            favourites.forEachIndexed { index, (slot, app) ->
                 Pill(
                     text = app.label,
                     onClick = { onLaunch(app.packageName) },
+                    onLongClick = { onSwapDockSlot(slot) },
                     modifier = if (index == 0) Modifier.focusRequester(firstDock) else Modifier,
                 )
             }

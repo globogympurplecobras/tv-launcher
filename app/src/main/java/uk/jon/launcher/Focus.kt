@@ -47,9 +47,15 @@ fun FocusSurface(
     shape: Shape,
     modifier: Modifier = Modifier,
     background: Color = Glass,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // Set when a long press fired, so letting go of OK doesn't also count as a click.
+    var longPressed by remember { mutableStateOf(false) }
+    // Only a press that started here counts, so a key released after focus moved (e.g. when a
+    // long press opens the app picker) doesn't select whatever is now focused.
+    var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "focusScale")
     Box(
         modifier = modifier
@@ -61,13 +67,31 @@ fun FocusSurface(
             .clip(shape)
             .background(background)
             .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused) pressed = false
+            }
             .onKeyEvent { event ->
-                if (event.key in SelectKeys) {
-                    if (event.type == KeyEventType.KeyUp) onClick()
-                    true
-                } else {
-                    false
+                when {
+                    event.key in SelectKeys -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            if (event.nativeKeyEvent.repeatCount == 0) pressed = true
+                            // Holding OK makes the remote repeat the key; the first repeat (~0.5s) is a long press.
+                            if (onLongClick != null && event.nativeKeyEvent.repeatCount == 1 && !longPressed) {
+                                longPressed = true
+                                onLongClick()
+                            }
+                        } else if (event.type == KeyEventType.KeyUp) {
+                            if (longPressed) longPressed = false else if (pressed) onClick()
+                            pressed = false
+                        }
+                        true
+                    }
+                    event.key == Key.Menu && onLongClick != null -> {
+                        if (event.type == KeyEventType.KeyUp) onLongClick()
+                        true
+                    }
+                    else -> false
                 }
             }
             .focusable(),
@@ -77,8 +101,8 @@ fun FocusSurface(
 }
 
 @Composable
-fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FocusSurface(onClick = onClick, shape = RoundedCornerShape(50), modifier = modifier) {
+fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
+    FocusSurface(onClick = onClick, shape = RoundedCornerShape(50), modifier = modifier, onLongClick = onLongClick) {
         BasicText(
             text = text,
             modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp),
