@@ -68,6 +68,7 @@ object Stremio {
             val offset = state.optLong("timeOffset", 0L)
             val duration = state.optLong("duration", 0L)
             if (offset <= 0L) continue
+            if (duration > 0L && offset > duration * 0.95) continue // basically finished (Jon's choice: hide these)
 
             val id = o.optString("_id")
             if (id.isBlank()) continue
