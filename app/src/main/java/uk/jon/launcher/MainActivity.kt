@@ -64,6 +64,12 @@ class MainActivity : ComponentActivity() {
             changed = true
         }
         intent.getStringExtra(EXTRA_STREMIO_KEY)?.takeIf { it.isNotBlank() }?.let {
+            if (it != Prefs.stremioKey(this)) {
+                // A different account (or a fresh sign-in): read its add-ons and watchlist again.
+                StremioAddons.invalidate(this)
+                Watchlist.invalidate(this)
+                Streams.clear(this)
+            }
             Prefs.setStremioKey(this, it)
             changed = true
         }

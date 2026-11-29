@@ -63,7 +63,8 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
 
     // Rows start from what's saved on the device, so they appear instantly (and offline).
     var continueItems by remember { mutableStateOf(Stremio.cached(context)) }
-    var trending by remember { mutableStateOf(Tmdb.cached(context)) }
+    var trending by remember { mutableStateOf(Tmdb.cachedShown(context)) }
+    var watchlist by remember { mutableStateOf(Watchlist.cached(context)) }
     val stremioLinked = remember(keyTick) { Prefs.stremioKey(context) != null }
     val tmdbLinked = remember(keyTick) { Prefs.tmdbKey(context) != null }
 
@@ -97,10 +98,16 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
         withContext(Dispatchers.IO) { runCatching { Stremio.refresh(context) }.getOrNull() }
             ?.let { continueItems = it }
     }
-    // Trending: refresh at most every 6 hours (checked hourly).
+    // Watchlist and Trending: refreshed at most every 6 hours (checked hourly), then filtered to titles
+    // that have streams in Jon's Stremio add-ons. One after the other, as they share the streams check.
     LaunchedEffect(keyTick, now.hour) {
-        withContext(Dispatchers.IO) { runCatching { Tmdb.refreshIfStale(context) }.getOrNull() }
-            ?.let { trending = it }
+        withContext(Dispatchers.IO) { runCatching { Watchlist.refreshIfStale(context) }.getOrNull() }
+            ?.let { watchlist = it }
+        withContext(Dispatchers.IO) {
+            val fresh = runCatching { Tmdb.refreshIfStale(context) }.getOrNull()
+            val candidates = fresh ?: Tmdb.cached(context).takeIf { Tmdb.cachedShown(context).isEmpty() }
+            candidates?.takeIf { it.isNotEmpty() }?.let { list -> runCatching { Tmdb.streamable(context, list) }.getOrNull() }
+        }?.let { trending = it }
     }
 
     val phase = phaseFor(now.hour)
@@ -170,6 +177,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 dockApps = dockApps,
                 continueItems = continueItems,
                 trending = trending,
+                watchlist = watchlist,
                 stremioLinked = stremioLinked,
                 tmdbLinked = tmdbLinked,
                 version = version,
@@ -187,6 +195,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                         }
                     }
                 },
+                onWatchlist = { Stremio.openDetail(context, "movie", it.imdbId) },
                 onAllApps = { showAllApps = true },
                 onSettings = { AppRepository.openSettings(context) },
                 onSwapDockSlot = { swapSlot = it },

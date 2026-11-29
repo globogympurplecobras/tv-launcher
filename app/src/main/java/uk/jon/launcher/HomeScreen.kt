@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -44,7 +45,7 @@ private val CardScrim = Brush.verticalGradient(0.35f to Color.Transparent, 1f to
 
 // Positions follow design revision 3 (1280×720 mockup = 960×540dp on the TV).
 private val ContinueTop = 159.dp   // 256px from top, minus the 33dp top margin
-private val TrendingTop = 312.dp   // 460px from top, minus the 33dp top margin
+private val DockReserve = 56.dp    // space kept clear above the bottom margin for the dock
 
 @Composable
 fun HomeScreen(
@@ -53,6 +54,7 @@ fun HomeScreen(
     dockApps: List<String>,
     continueItems: List<ContinueItem>,
     trending: List<TrendingItem>,
+    watchlist: List<WatchlistItem>,
     stremioLinked: Boolean,
     tmdbLinked: Boolean,
     version: String,
@@ -61,6 +63,7 @@ fun HomeScreen(
     onLaunch: (String) -> Unit,
     onContinue: (ContinueItem) -> Unit,
     onTrending: (TrendingItem) -> Unit,
+    onWatchlist: (WatchlistItem) -> Unit,
     onAllApps: () -> Unit,
     onSettings: () -> Unit,
     onSwapDockSlot: (Int) -> Unit,
@@ -83,10 +86,18 @@ fun HomeScreen(
             )
         }
 
-        // Continue watching (Stremio)
-        Column(Modifier.padding(top = ContinueTop).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The rows sit in one column that scrolls as focus moves down (Continue watching, watchlist,
+        // trending), between the clock and the dock. Focusing a card scrolls it into view.
+        Column(
+            modifier = Modifier
+                .padding(top = ContinueTop, bottom = DockReserve)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Continue watching (Stremio)
             when {
-                continueItems.isNotEmpty() -> {
+                continueItems.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RowTitle("Continue watching")
                     ScrollingRow {
                         continueItems.forEachIndexed { index, item ->
@@ -98,18 +109,28 @@ fun HomeScreen(
                         }
                     }
                 }
-                !stremioLinked -> {
+                !stremioLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RowTitle("Continue watching")
                     Hint("Link Stremio from your Mac (scripts/stremio-login.sh) to see what you're part-way through.")
                 }
-                // Linked but nothing in progress: leave the space for the wallpaper.
+                // Linked but nothing in progress: no row.
             }
-        }
 
-        // Trending this week (TMDB)
-        Column(Modifier.padding(top = TrendingTop).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // From your watchlist (Letterboxd via Stremboxd), only films with streams
+            if (watchlist.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RowTitle("From your watchlist")
+                    ScrollingRow {
+                        watchlist.forEach { item ->
+                            CompactTile(item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) })
+                        }
+                    }
+                }
+            }
+
+            // Trending this week (TMDB), only titles with streams
             when {
-                trending.isNotEmpty() -> {
+                trending.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                         RowTitle("Trending this week")
                         BasicText(
@@ -119,11 +140,11 @@ fun HomeScreen(
                     }
                     ScrollingRow {
                         trending.forEach { item ->
-                            TrendingTile(item = item, onClick = { onTrending(item) })
+                            CompactTile(item.title, item.meta, item.image, null, onClick = { onTrending(item) })
                         }
                     }
                 }
-                !tmdbLinked -> {
+                !tmdbLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RowTitle("Trending this week")
                     Hint("Add your free TMDB key to keys/api-keys.txt and run scripts/set-keys.sh.")
                 }
@@ -245,21 +266,21 @@ private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, modifier: Modi
 }
 
 @Composable
-private fun TrendingTile(item: TrendingItem, onClick: () -> Unit) {
+private fun CompactTile(title: String, meta: String, image: String?, fallbackImage: String?, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, shape = RoundedCornerShape(9.dp), modifier = Modifier.size(136.dp, 76.dp)) {
-        RemoteImage(item.image, null, width = 300, height = 169, modifier = Modifier.fillMaxSize())
+        RemoteImage(image, fallbackImage, width = 300, height = 169, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(CardScrim))
         Column(
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 9.dp, end = 9.dp, bottom = 8.dp),
         ) {
             BasicText(
-                text = item.title,
+                text = title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             )
             BasicText(
-                text = item.meta,
+                text = meta,
                 maxLines = 1,
                 style = TextStyle(color = CardText, fontSize = 11.sp),
             )

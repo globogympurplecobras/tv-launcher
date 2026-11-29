@@ -22,22 +22,58 @@ data class TrendingItem(
 object Tmdb {
     private const val STALE_MS = 6L * 60 * 60 * 1000
     private const val MAX_ITEMS = 12
+    private const val MAX_CANDIDATES = 40   // two pages of trending, so 12 with streams can usually be found
 
     private fun cacheFile(context: Context) = File(context.filesDir, "tmdb-trending.json")
+    private fun shownFile(context: Context) = File(context.filesDir, "tmdb-shown.json")
+    private fun imdbFile(context: Context) = File(context.filesDir, "tmdb-imdb.json")
 
+    /** Everything in the saved trending list (before the streams check). */
     fun cached(context: Context): List<TrendingItem> = runCatching {
         parse(JSONObject(cacheFile(context).readText()).getJSONArray("results"))
     }.getOrDefault(emptyList())
 
-    /** Fetches a new list if the saved one is over 6 hours old. Returns null if nothing changed or no key. */
+    /** What the row showed last time (only titles with streams), so it appears instantly. */
+    fun cachedShown(context: Context): List<TrendingItem> {
+        val all = cached(context)
+        val ids = runCatching { JSONArray(shownFile(context).readText()) }.getOrNull() ?: return emptyList()
+        val keys = (0 until ids.length()).map { ids.optString(it) }
+        return keys.mapNotNull { k -> all.firstOrNull { "${it.mediaType}:${it.tmdbId}" == k } }
+    }
+
+    /**
+     * Keeps trending titles that have streams in Jon's Stremio add-ons (up to 12) and saves the
+     * result. Series are checked with S1 E1. Blocking: call off the main thread.
+     */
+    fun streamable(context: Context, candidates: List<TrendingItem>): List<TrendingItem> {
+        val shown = Streams.keepStreamable(context, candidates, MAX_ITEMS) { item ->
+            imdbId(context, item)?.let { imdb ->
+                if (item.mediaType == "movie") "movie" to imdb else "series" to "$imdb:1:1"
+            }
+        }
+        val arr = JSONArray()
+        shown.forEach { arr.put("${it.mediaType}:${it.tmdbId}") }
+        val tmp = File(context.filesDir, "tmdb-shown.json.tmp")
+        tmp.writeText(arr.toString())
+        tmp.renameTo(shownFile(context))
+        return shown
+    }
+
+    /** Fetches a new list (candidates for the row) if the saved one is over 6 hours old. Returns null if nothing changed or no key. */
     fun refreshIfStale(context: Context): List<TrendingItem>? {
         val key = Prefs.tmdbKey(context) ?: return null
         val file = cacheFile(context)
         val fetchedAt = runCatching { JSONObject(file.readText()).optLong("fetchedAt", 0L) }.getOrDefault(0L)
         if (System.currentTimeMillis() - fetchedAt < STALE_MS) return null
 
-        val body = JSONObject(Net.get("https://api.themoviedb.org/3/trending/all/week?api_key=$key&language=en-GB"))
-        val results = body.getJSONArray("results")
+        val results = JSONObject(Net.get("https://api.themoviedb.org/3/trending/all/week?api_key=$key&language=en-GB"))
+            .getJSONArray("results")
+        // Second page too, so there's enough left after removing titles without streams.
+        runCatching {
+            val more = JSONObject(Net.get("https://api.themoviedb.org/3/trending/all/week?api_key=$key&language=en-GB&page=2"))
+                .getJSONArray("results")
+            for (i in 0 until more.length()) results.put(more.get(i))
+        }
         val tmp = File(context.filesDir, "tmdb-trending.json.tmp")
         tmp.writeText(JSONObject().put("fetchedAt", System.currentTimeMillis()).put("results", results).toString())
         tmp.renameTo(file)
@@ -73,18 +109,34 @@ object Tmdb {
                 meta = if (year != null) "$kind · $year" else kind,
                 image = "https://image.tmdb.org/t/p/w300$backdrop",
             )
-            if (items.size >= MAX_ITEMS) break
+            if (items.size >= MAX_CANDIDATES) break
         }
         return items
     }
 
     /** Looks up the IMDb id Stremio needs. Blocking: call off the main thread. */
+    /** Looks up the IMDb id Stremio needs (saved on the device once found). Blocking: call off the main thread. */
     fun imdbId(context: Context, item: TrendingItem): String? {
+        val mapKey = "${item.mediaType}:${item.tmdbId}"
+        synchronized(imdbLock) {
+            readImdbMap(context).optString(mapKey).takeIf { it.startsWith("tt") }?.let { return it }
+        }
         val key = Prefs.tmdbKey(context) ?: return null
-        return runCatching {
+        val found = runCatching {
             JSONObject(Net.get("https://api.themoviedb.org/3/${item.mediaType}/${item.tmdbId}/external_ids?api_key=$key"))
                 .optString("imdb_id")
                 .takeIf { it.startsWith("tt") }
-        }.getOrNull()
+        }.getOrNull() ?: return null
+        synchronized(imdbLock) {
+            val map = readImdbMap(context).put(mapKey, found)
+            val tmp = File(context.filesDir, "tmdb-imdb.json.tmp")
+            tmp.writeText(map.toString())
+            tmp.renameTo(imdbFile(context))
+        }
+        return found
     }
+
+    private val imdbLock = Any()
+    private fun readImdbMap(context: Context): JSONObject =
+        runCatching { JSONObject(imdbFile(context).readText()) }.getOrDefault(JSONObject())
 }
