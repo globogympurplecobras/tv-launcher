@@ -1,12 +1,19 @@
 package uk.jon.launcher
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -72,7 +79,14 @@ object Net {
 
 /** Artwork loader: saved on disk (so rows show offline) and kept in memory while the launcher runs. */
 object Images {
-    private val memory = LruCache<String, ImageBitmap>(48)
+    // Sized by memory used (a sixth of what the app may use), not by count, so a few large
+    // backdrops can't push all the small tiles out.
+    private val memory = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 2
+    }
+
+    /** The picture if it's already in memory (no waiting), else null. */
+    fun cached(url: String?): ImageBitmap? = url?.let { memory.get(it) }
 
     suspend fun load(context: Context, url: String, width: Int, height: Int): ImageBitmap? =
         withContext(Dispatchers.IO) {
@@ -93,22 +107,40 @@ object Images {
         if (bounds.outWidth <= 0) return@runCatching null
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= reqWidth && bounds.outHeight / (sample * 2) >= reqHeight) sample *= 2
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        // RGB_565: photos don't need transparency, and it halves the memory each one takes.
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        })?.asImageBitmap()
     }.getOrNull()
 
     private fun sha1(text: String): String =
         MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 }
 
-/** Shows artwork from the web, trying a second picture if the first can't be loaded. Shows nothing until loaded. */
+/**
+ * Shows artwork from the web, trying a second picture if the first can't be loaded.
+ * A picture already in memory appears at once (no blank flash when going back to the home screen);
+ * one that has to be loaded fades in. When the address changes (e.g. a small tile picture replaced
+ * by the full backdrop), the old picture stays until the new one is ready, then crossfades.
+ */
 @Composable
 fun RemoteImage(url: String?, fallbackUrl: String?, width: Int, height: Int, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val image by produceState<ImageBitmap?>(null, url, fallbackUrl) {
-        value = url?.let { Images.load(context, it, width, height) }
-            ?: fallbackUrl?.let { Images.load(context, it, width, height) }
+    var image by remember { mutableStateOf(Images.cached(url) ?: Images.cached(fallbackUrl)) }
+    LaunchedEffect(url, fallbackUrl) {
+        val ready = Images.cached(url)
+        if (ready != null) {
+            image = ready
+        } else {
+            val loaded = url?.let { Images.load(context, it, width, height) }
+                ?: fallbackUrl?.let { Images.load(context, it, width, height) }
+            if (loaded != null) image = loaded
+        }
     }
-    image?.let {
-        Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+    Crossfade(targetState = image, animationSpec = tween(250), label = "artwork", modifier = modifier) { img ->
+        if (img != null) {
+            Image(bitmap = img, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
     }
 }

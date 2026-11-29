@@ -26,7 +26,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -51,6 +55,10 @@ private data class Background(val phase: Phase, val photoId: String?, val photo:
 @Composable
 fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, onExit: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Keeps the home screen's scroll positions while a details page or All apps is open.
+    val homeState = rememberSaveableStateHolder()
+    var prefetchJob by remember { mutableStateOf<Job?>(null) }
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var showAllApps by remember { mutableStateOf(false) }
     var dockApps by remember { mutableStateOf(Prefs.dockApps(context)) }
@@ -177,7 +185,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 apps = apps,
                 onLaunch = { AppRepository.launch(context, it) },
             )
-        } else {
+        } else homeState.SaveableStateProvider("home") {
             HomeScreen(
                 now = now,
                 apps = apps,
@@ -194,14 +202,22 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 onLaunch = { AppRepository.launch(context, it) },
                 onContinue = { Stremio.open(context, it) },
                 onTrending = { item ->
-                    val key = trendingKey(item)
-                    returnTo = key
-                    detail = DetailRequest(item.mediaType, item.tmdbId, null, item.title, item.image, "Trending this week", key)
+                    val req = trendingRequest(item)
+                    returnTo = req.key
+                    detail = req
                 },
                 onWatchlist = { item ->
-                    val key = watchlistKey(item)
-                    returnTo = key
-                    detail = DetailRequest("movie", null, item.imdbId, item.name, item.image, "From your watchlist", key)
+                    val req = watchlistRequest(item)
+                    returnTo = req.key
+                    detail = req
+                },
+                // Resting on a tile for a moment starts loading its details page in the background.
+                onTitleFocused = { req ->
+                    prefetchJob?.cancel()
+                    prefetchJob = scope.launch {
+                        delay(400)
+                        withContext(Dispatchers.IO) { Details.prefetch(context, req) }
+                    }
                 },
                 onAllApps = { showAllApps = true },
                 onSettings = { AppRepository.openSettings(context) },

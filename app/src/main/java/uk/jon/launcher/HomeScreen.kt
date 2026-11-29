@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,6 +66,7 @@ fun HomeScreen(
     onContinue: (ContinueItem) -> Unit,
     onTrending: (TrendingItem) -> Unit,
     onWatchlist: (WatchlistItem) -> Unit,
+    onTitleFocused: (DetailRequest) -> Unit,
     onAllApps: () -> Unit,
     onSettings: () -> Unit,
     onSwapDockSlot: (Int) -> Unit,
@@ -126,6 +128,7 @@ fun HomeScreen(
                         watchlist.forEach { item ->
                             CompactTile(
                                 item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
+                                onFocused = { onTitleFocused(watchlistRequest(item)) },
                                 modifier = if (watchlistKey(item) == returnTo) Modifier.focusRequester(backTile) else Modifier,
                             )
                         }
@@ -147,6 +150,7 @@ fun HomeScreen(
                         trending.forEach { item ->
                             CompactTile(
                                 item.title, item.meta, item.image, null, onClick = { onTrending(item) },
+                                onFocused = { onTitleFocused(trendingRequest(item)) },
                                 modifier = if (trendingKey(item) == returnTo) Modifier.focusRequester(backTile) else Modifier,
                             )
                         }
@@ -284,9 +288,14 @@ private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, modifier: Modi
 
 @Composable
 private fun CompactTile(
-    title: String, meta: String, image: String?, fallbackImage: String?, onClick: () -> Unit, modifier: Modifier = Modifier,
+    title: String, meta: String, image: String?, fallbackImage: String?, onClick: () -> Unit,
+    onFocused: () -> Unit = {}, modifier: Modifier = Modifier,
 ) {
-    FocusSurface(onClick = onClick, shape = RoundedCornerShape(9.dp), modifier = modifier.size(136.dp, 76.dp)) {
+    FocusSurface(
+        onClick = onClick,
+        shape = RoundedCornerShape(9.dp),
+        modifier = modifier.onFocusChanged { if (it.isFocused) onFocused() }.size(136.dp, 76.dp),
+    ) {
         RemoteImage(image, fallbackImage, width = 300, height = 169, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(CardScrim))
         Column(

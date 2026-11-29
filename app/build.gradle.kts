@@ -33,7 +33,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 optimises the code (Compose is noticeably smoother with it) and drops unused resources.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // GitHub always signs with the real key (the workflow refuses to build without it).
             signingConfig = if (keystorePath != null) {
                 signingConfigs.getByName("release")
@@ -66,4 +69,6 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    // Installs the startup profiles that ship with Compose, so screens run pre-compiled instead of interpreted.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 }

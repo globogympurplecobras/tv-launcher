@@ -2,6 +2,7 @@ package uk.jon.launcher
 
 import android.content.Context
 import android.util.Log
+import android.util.LruCache
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -16,6 +17,12 @@ data class DetailRequest(
     val eyebrow: String,        // "From your watchlist" / "Trending this week"
     val key: String,            // identifies the tile, so focus goes back to it on Back
 )
+
+fun watchlistRequest(item: WatchlistItem) =
+    DetailRequest("movie", null, item.imdbId, item.name, item.image, "From your watchlist", watchlistKey(item))
+
+fun trendingRequest(item: TrendingItem) =
+    DetailRequest(item.mediaType, item.tmdbId, null, item.title, item.image, "Trending this week", trendingKey(item))
 
 data class CastMember(val name: String, val role: String, val photo: String?)
 
@@ -46,7 +53,30 @@ object Details {
 
     private fun dir(context: Context) = File(context.cacheDir, "details").apply { mkdirs() }
 
+    // Details already worked out this session, so a title highlighted a moment ago opens instantly.
+    private val recent = LruCache<String, TitleDetails>(40)
+
+    /** Details already in memory (no waiting), else null. */
+    fun peek(req: DetailRequest): TitleDetails? = recent.get(req.key)
+
+    /** Forgets the in-memory copies (used when a new API key arrives). */
+    fun clearMemory() = recent.evictAll()
+
     fun load(context: Context, req: DetailRequest): TitleDetails? {
+        recent.get(req.key)?.let { return it }
+        return build(context, req)?.also { recent.put(req.key, it) }
+    }
+
+    /**
+     * Gets a title ready before it's opened: details plus the full-size backdrop in memory.
+     * Called shortly after a tile is highlighted. Blocking: call off the main thread.
+     */
+    suspend fun prefetch(context: Context, req: DetailRequest) {
+        val d = runCatching { load(context, req) }.getOrNull() ?: return
+        d.backdrop?.let { Images.load(context, it, 1280, 720) }
+    }
+
+    private fun build(context: Context, req: DetailRequest): TitleDetails? {
         val key = Prefs.tmdbKey(context) ?: return null
         val tmdbId = req.tmdbId ?: req.imdbId?.let { findTmdbId(context, key, it, req.mediaType) } ?: return null
         val tmdb = tmdbDetails(context, key, req.mediaType, tmdbId) ?: return null

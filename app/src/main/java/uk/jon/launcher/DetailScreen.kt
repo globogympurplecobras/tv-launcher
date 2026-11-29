@@ -70,13 +70,13 @@ fun DetailScreen(req: DetailRequest) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val openFocus = remember { FocusRequester() }
-    var details by remember(req.key) { mutableStateOf<TitleDetails?>(null) }
+    var details by remember(req.key) { mutableStateOf(Details.peek(req)) }
     var failed by remember(req.key) { mutableStateOf(false) }
     var streams by remember(req.key) { mutableStateOf<Boolean?>(null) }
     val isMovie = req.mediaType == "movie"
 
     LaunchedEffect(req.key) {
-        val d = withContext(Dispatchers.IO) { runCatching { Details.load(context, req) }.getOrNull() }
+        val d = details ?: withContext(Dispatchers.IO) { runCatching { Details.load(context, req) }.getOrNull() }
         details = d
         failed = d == null
         val imdb = d?.imdbId ?: req.imdbId

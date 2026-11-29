@@ -77,7 +77,10 @@ class MainActivity : ComponentActivity() {
             Prefs.setOmdbKey(this, it)
             changed = true
         }
-        if (changed) keyTick.intValue += 1
+        if (changed) {
+            Details.clearMemory()
+            keyTick.intValue += 1
+        }
     }
 
     companion object {
