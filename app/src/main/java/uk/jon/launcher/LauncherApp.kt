@@ -122,39 +122,43 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
         }?.let { trending = it }
     }
 
-    val phase = phaseFor(now.hour)
+    val phase = phaseFor(now)
     var background by remember { mutableStateOf(Background(phase, null, null, null)) }
 
     // Wallpaper: show a saved photo for this time of day straight away, fetch new ones in the
     // background (at most daily), then change photo every 30 minutes. Restarts when the time of
     // day changes or a new Unsplash key arrives.
     LaunchedEffect(phase, keyTick) {
-        var turn = 0
-        suspend fun showNext(): Boolean {
+        // Goes through the saved photos in order, remembering where it got to on the device, so a
+        // restart carries on from the last photo (kept if it was shown under 30 minutes ago).
+        suspend fun showNext(starting: Boolean): Boolean {
             val photos = withContext(Dispatchers.IO) { UnsplashWallpapers.cached(context, phase) }
             if (photos.isEmpty()) {
                 if (background.phase != phase) background = Background(phase, null, null, null)
                 return false
             }
-            val candidates = photos.filter { it.id != background.photoId }.ifEmpty { photos }
-            val pick = candidates[turn++ % candidates.size]
+            val (lastId, lastAt) = Prefs.lastWallpaper(context, phase.name)
+            val lastIndex = photos.indexOfFirst { it.id == lastId }
+            val keep = starting && lastIndex >= 0 && System.currentTimeMillis() - lastAt < 30L * 60 * 1000
+            val pick = if (keep) photos[lastIndex] else photos[(lastIndex + 1).mod(photos.size)]
             val image = withContext(Dispatchers.IO) {
                 UnsplashWallpapers.decode(UnsplashWallpapers.photoFile(context, phase, pick))
             } ?: return false
             background = Background(phase, pick.id, image, "Photo by ${pick.author} on Unsplash")
+            if (!keep) Prefs.setLastWallpaper(context, phase.name, pick.id)
             withContext(Dispatchers.IO) { UnsplashWallpapers.trackUse(context, phase, pick) }
             return true
         }
 
-        val shown = showNext()
+        val shown = showNext(starting = true)
         val arrived = withContext(Dispatchers.IO) {
             runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) }.getOrDefault(false)
         }
-        if (arrived && !shown) showNext()
+        if (arrived && !shown) showNext(starting = true)
         while (true) {
             delay(30L * 60 * 1000)
             withContext(Dispatchers.IO) { runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) } }
-            showNext()
+            showNext(starting = false)
         }
     }
 

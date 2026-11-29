@@ -41,6 +41,14 @@ object Prefs {
         prefs(context).edit().putString(OMDB_KEY, key.trim()).apply()
     }
 
+    /** The wallpaper photo last shown for a time of day, and when (so a restart doesn't go back to the first photo). */
+    fun lastWallpaper(context: Context, phase: String): Pair<String?, Long> =
+        prefs(context).getString("wp_last_$phase", null) to prefs(context).getLong("wp_at_$phase", 0L)
+
+    fun setLastWallpaper(context: Context, phase: String, id: String) {
+        prefs(context).edit().putString("wp_last_$phase", id).putLong("wp_at_$phase", System.currentTimeMillis()).apply()
+    }
+
     /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */
     fun dockApps(context: Context): List<String> {
         val saved = prefs(context).getString(DOCK_APPS, null)?.split(",")?.map { it.trim() }

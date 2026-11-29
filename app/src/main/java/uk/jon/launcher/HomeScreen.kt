@@ -72,7 +72,12 @@ fun HomeScreen(
     onSwapDockSlot: (Int) -> Unit,
 ) {
     // Slot number goes with each app so a swap replaces the right one (apps not installed are skipped).
-    val favourites = dockApps.mapIndexedNotNull { slot, pkg -> apps.firstOrNull { it.packageName == pkg }?.let { slot to it } }
+    // Each dock slot with its app, or null if that app isn't installed any more (shown as "+ Add app",
+    // once the app list has loaded, so the slot can still be filled).
+    val favourites = dockApps.mapIndexedNotNull { slot, pkg ->
+        val app = apps.firstOrNull { it.packageName == pkg }
+        if (app != null || apps.isNotEmpty()) slot to app else null
+    }
     val firstContinue = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
     val backTile = remember { FocusRequester() }
@@ -171,8 +176,8 @@ fun HomeScreen(
         ) {
             favourites.forEachIndexed { index, (slot, app) ->
                 Pill(
-                    text = app.label,
-                    onClick = { onLaunch(app.packageName) },
+                    text = app?.label ?: "+ Add app",
+                    onClick = { if (app != null) onLaunch(app.packageName) else onSwapDockSlot(slot) },
                     onLongClick = { onSwapDockSlot(slot) },
                     modifier = if (index == 0) Modifier.focusRequester(firstDock) else Modifier,
                 )

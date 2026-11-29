@@ -13,15 +13,63 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlin.math.acos
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class Phase { DAWN, DAY, DUSK, NIGHT }
 
-/** Simple fixed times for now; sunrise/sunset-based switching comes later. */
-fun phaseFor(hour: Int): Phase = when (hour) {
-    in 5..7 -> Phase.DAWN
-    in 8..16 -> Phase.DAY
-    in 17..19 -> Phase.DUSK
-    else -> Phase.NIGHT
+// Sun times are worked out for London: close enough (within about half an hour) anywhere in the UK.
+private const val LATITUDE = 51.5
+private const val LONGITUDE = -0.13
+
+/**
+ * Time of day from the real sunrise and sunset (worked out on the device, no internet needed):
+ * dawn from an hour before sunrise to 1½ hours after, dusk from an hour before sunset to 45 minutes
+ * after, day in between, night otherwise. So in winter dusk starts mid-afternoon.
+ */
+fun phaseFor(now: LocalDateTime): Phase {
+    val sun = sunTimes(now.toLocalDate()) ?: return when (now.hour) {
+        in 5..7 -> Phase.DAWN
+        in 8..16 -> Phase.DAY
+        in 17..19 -> Phase.DUSK
+        else -> Phase.NIGHT
+    }
+    val (rise, set) = sun
+    val m = now.hour * 60 + now.minute
+    return when {
+        m >= rise - 60 && m < rise + 90 -> Phase.DAWN
+        m >= rise + 90 && m < set - 60 -> Phase.DAY
+        m >= set - 60 && m < set + 45 -> Phase.DUSK
+        else -> Phase.NIGHT
+    }
+}
+
+/** Sunrise and sunset as minutes after local midnight (standard sunrise equation), or null if none that day. */
+fun sunTimes(date: LocalDate): Pair<Int, Int>? {
+    val n = (date.toEpochDay() - 10957).toDouble()            // days since 1 Jan 2000
+    val jStar = n - LONGITUDE / 360.0
+    val mDeg = (357.5291 + 0.98560028 * jStar).mod(360.0)
+    val m = Math.toRadians(mDeg)
+    val c = 1.9148 * sin(m) + 0.02 * sin(2 * m) + 0.0003 * sin(3 * m)
+    val lambda = Math.toRadians((mDeg + c + 180.0 + 102.9372).mod(360.0))
+    val transit = 2451545.0 + jStar + 0.0053 * sin(m) - 0.0069 * sin(2 * lambda)
+    val sinDec = sin(lambda) * sin(Math.toRadians(23.4397))
+    val cosDec = cos(asin(sinDec))
+    val phi = Math.toRadians(LATITUDE)
+    val cosW = (sin(Math.toRadians(-0.833)) - sin(phi) * sinDec) / (cos(phi) * cosDec)
+    if (cosW < -1.0 || cosW > 1.0) return null
+    val halfDay = Math.toDegrees(acos(cosW)) / 360.0
+    fun minutes(julian: Double): Int {
+        val t = Instant.ofEpochMilli(((julian - 2440587.5) * 86_400_000).toLong()).atZone(ZoneId.systemDefault()).toLocalTime()
+        return t.hour * 60 + t.minute
+    }
+    return minutes(transit - halfDay) to minutes(transit + halfDay)
 }
 
 private data class Palette(

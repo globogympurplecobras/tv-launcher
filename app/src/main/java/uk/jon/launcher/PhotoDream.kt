@@ -124,7 +124,7 @@ class PhotoDream : DreamService() {
         var queue = ArrayDeque<Pair<File, CachedPhoto>>()
         var queuePhase: Phase? = null
         while (scope.isActive) {
-            val phase = phaseFor(LocalTime.now().hour)
+            val phase = phaseFor(java.time.LocalDateTime.now())
             if (queue.isEmpty() || phase != queuePhase) {
                 queue = ArrayDeque(withContext(Dispatchers.IO) { playlist(phase) }.filter { it.second.id != lastId })
                 queuePhase = phase
