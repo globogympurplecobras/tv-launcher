@@ -73,6 +73,10 @@ class MainActivity : ComponentActivity() {
             Prefs.setStremioKey(this, it)
             changed = true
         }
+        intent.getStringExtra(EXTRA_OMDB_KEY)?.takeIf { it.isNotBlank() }?.let {
+            Prefs.setOmdbKey(this, it)
+            changed = true
+        }
         if (changed) keyTick.intValue += 1
     }
 
@@ -80,5 +84,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_UNSPLASH_KEY = "unsplash_key"
         const val EXTRA_TMDB_KEY = "tmdb_key"
         const val EXTRA_STREMIO_KEY = "stremio_auth"
+        const val EXTRA_OMDB_KEY = "omdb_key"
     }
 }

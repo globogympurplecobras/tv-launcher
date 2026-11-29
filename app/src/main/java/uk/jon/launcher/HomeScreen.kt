@@ -60,6 +60,7 @@ fun HomeScreen(
     version: String,
     credit: String?,
     focusKey: Int,
+    returnTo: String?,
     onLaunch: (String) -> Unit,
     onContinue: (ContinueItem) -> Unit,
     onTrending: (TrendingItem) -> Unit,
@@ -72,6 +73,7 @@ fun HomeScreen(
     val favourites = dockApps.mapIndexedNotNull { slot, pkg -> apps.firstOrNull { it.packageName == pkg }?.let { slot to it } }
     val firstContinue = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
+    val backTile = remember { FocusRequester() }
 
     // Margins keep everything inside the TV/projector "safe area".
     Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp)) {
@@ -122,7 +124,10 @@ fun HomeScreen(
                     RowTitle("From your watchlist")
                     ScrollingRow {
                         watchlist.forEach { item ->
-                            CompactTile(item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) })
+                            CompactTile(
+                                item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
+                                modifier = if (watchlistKey(item) == returnTo) Modifier.focusRequester(backTile) else Modifier,
+                            )
                         }
                     }
                 }
@@ -140,7 +145,10 @@ fun HomeScreen(
                     }
                     ScrollingRow {
                         trending.forEach { item ->
-                            CompactTile(item.title, item.meta, item.image, null, onClick = { onTrending(item) })
+                            CompactTile(
+                                item.title, item.meta, item.image, null, onClick = { onTrending(item) },
+                                modifier = if (trendingKey(item) == returnTo) Modifier.focusRequester(backTile) else Modifier,
+                            )
                         }
                     }
                 }
@@ -192,10 +200,19 @@ fun HomeScreen(
     }
 
     // Start on the first "Continue watching" card if there is one, otherwise the dock.
-    // Also re-applied whenever Home is pressed.
+    // Also re-applied whenever Home is pressed. Coming back from a details page, focus goes
+    // back to the tile it was opened from.
     val startOnContinue = continueItems.isNotEmpty()
-    LaunchedEffect(focusKey, startOnContinue, favourites.isNotEmpty()) {
-        runCatching { if (startOnContinue) firstContinue.requestFocus() else firstDock.requestFocus() }
+    val backTileShown = returnTo != null &&
+        (watchlist.any { watchlistKey(it) == returnTo } || trending.any { trendingKey(it) == returnTo })
+    LaunchedEffect(focusKey, startOnContinue, favourites.isNotEmpty(), backTileShown) {
+        runCatching {
+            when {
+                backTileShown -> backTile.requestFocus()
+                startOnContinue -> firstContinue.requestFocus()
+                else -> firstDock.requestFocus()
+            }
+        }
     }
 }
 
@@ -266,8 +283,10 @@ private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, modifier: Modi
 }
 
 @Composable
-private fun CompactTile(title: String, meta: String, image: String?, fallbackImage: String?, onClick: () -> Unit) {
-    FocusSurface(onClick = onClick, shape = RoundedCornerShape(9.dp), modifier = Modifier.size(136.dp, 76.dp)) {
+private fun CompactTile(
+    title: String, meta: String, image: String?, fallbackImage: String?, onClick: () -> Unit, modifier: Modifier = Modifier,
+) {
+    FocusSurface(onClick = onClick, shape = RoundedCornerShape(9.dp), modifier = modifier.size(136.dp, 76.dp)) {
         RemoteImage(image, fallbackImage, width = 300, height = 169, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(CardScrim))
         Column(
@@ -287,3 +306,6 @@ private fun CompactTile(title: String, meta: String, image: String?, fallbackIma
         }
     }
 }
+
+fun watchlistKey(item: WatchlistItem) = "watchlist:${item.imdbId}"
+fun trendingKey(item: TrendingItem) = "trending:${item.mediaType}:${item.tmdbId}"

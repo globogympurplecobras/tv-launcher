@@ -150,6 +150,13 @@ object Streams {
         return kept
     }
 
+    /** The saved answer for one title (no network): true/false, or null if not checked recently. */
+    fun known(context: Context, type: String, videoId: String): Boolean? {
+        val saved = synchronized(lock) { readCache(context) }.optJSONObject("$type/$videoId") ?: return null
+        val ok = saved.optBoolean("ok")
+        return if (System.currentTimeMillis() - saved.optLong("at") < if (ok) YES_MS else NO_MS) ok else null
+    }
+
     /** true = has streams, false = every stream add-on answered with none, null = couldn't tell. */
     private fun check(addons: List<Addon>, cache: JSONObject, type: String, videoId: String): Boolean? {
         val key = "$type/$videoId"

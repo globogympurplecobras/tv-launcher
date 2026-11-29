@@ -8,6 +8,7 @@ object Prefs {
     private const val UNSPLASH_KEY = "unsplash_key"
     private const val TMDB_KEY = "tmdb_key"
     private const val STREMIO_KEY = "stremio_auth"
+    private const val OMDB_KEY = "omdb_key"
     private const val DOCK_APPS = "dock_apps"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -31,6 +32,13 @@ object Prefs {
 
     fun setTmdbKey(context: Context, key: String) {
         prefs(context).edit().putString(TMDB_KEY, key.trim()).apply()
+    }
+
+    fun omdbKey(context: Context): String? =
+        prefs(context).getString(OMDB_KEY, null)?.takeIf { it.isNotBlank() }
+
+    fun setOmdbKey(context: Context, key: String) {
+        prefs(context).edit().putString(OMDB_KEY, key.trim()).apply()
     }
 
     /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */

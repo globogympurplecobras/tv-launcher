@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 
@@ -53,12 +51,15 @@ private data class Background(val phase: Phase, val photoId: String?, val photo:
 @Composable
 fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, onExit: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var showAllApps by remember { mutableStateOf(false) }
     var dockApps by remember { mutableStateOf(Prefs.dockApps(context)) }
     // Which dock slot is being swapped (0-3), or null when not choosing.
     var swapSlot by remember { mutableStateOf<Int?>(null) }
+    // The details page being shown (from a watchlist or Trending tile), or null.
+    var detail by remember { mutableStateOf<DetailRequest?>(null) }
+    // The tile the details page was opened from, so Back puts focus back on it.
+    var returnTo by remember { mutableStateOf<String?>(null) }
     val version = remember { AppRepository.versionName(context) }
 
     // Rows start from what's saved on the device, so they appear instantly (and offline).
@@ -75,11 +76,14 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
     LaunchedEffect(homeTick) {
         showAllApps = false
         swapSlot = null
+        detail = null
+        returnTo = null
     }
 
     // Back closes "All apps". On the home screen it does nothing (unless opened as a normal app for testing).
     BackHandler {
         when {
+            detail != null -> detail = null
             swapSlot != null -> swapSlot = null
             showAllApps -> showAllApps = false
             !isHome -> onExit()
@@ -152,7 +156,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
             if (photo != null) PhotoWallpaper(photo) else LandscapeWallpaper(bg.phase)
         }
         val slot = swapSlot
-        if (slot != null) {
+        val shownDetail = detail
+        if (shownDetail != null) {
+            DetailScreen(shownDetail)
+        } else if (slot != null) {
             val current = apps.firstOrNull { it.packageName == dockApps[slot] }?.label
             AllAppsScreen(
                 title = "Choose an app for dock slot ${slot + 1}",
@@ -183,19 +190,19 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 version = version,
                 credit = background.credit,
                 focusKey = homeTick,
+                returnTo = returnTo,
                 onLaunch = { AppRepository.launch(context, it) },
                 onContinue = { Stremio.open(context, it) },
                 onTrending = { item ->
-                    scope.launch {
-                        val imdb = withContext(Dispatchers.IO) { Tmdb.imdbId(context, item) }
-                        if (imdb != null) {
-                            Stremio.openDetail(context, if (item.mediaType == "movie") "movie" else "series", imdb)
-                        } else {
-                            AppRepository.launch(context, Stremio.PACKAGE)
-                        }
-                    }
+                    val key = trendingKey(item)
+                    returnTo = key
+                    detail = DetailRequest(item.mediaType, item.tmdbId, null, item.title, item.image, "Trending this week", key)
                 },
-                onWatchlist = { Stremio.openDetail(context, "movie", it.imdbId) },
+                onWatchlist = { item ->
+                    val key = watchlistKey(item)
+                    returnTo = key
+                    detail = DetailRequest("movie", null, item.imdbId, item.name, item.image, "From your watchlist", key)
+                },
                 onAllApps = { showAllApps = true },
                 onSettings = { AppRepository.openSettings(context) },
                 onSwapDockSlot = { swapSlot = it },
