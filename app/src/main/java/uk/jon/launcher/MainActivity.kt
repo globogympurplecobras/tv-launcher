@@ -15,16 +15,21 @@ class MainActivity : ComponentActivity() {
     // Bumped when the Home button is pressed while the launcher is already open.
     private val homeTick = mutableIntStateOf(0)
 
+    // Bumped when an API key arrives from the Mac, so wallpapers/rows reload.
+    private val keyTick = mutableIntStateOf(0)
+
     // True when Android opened us as the home screen; false when opened from the apps list for testing.
     private val isHome = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isHome.value = intent?.hasCategory(Intent.CATEGORY_HOME) == true
+        intent?.let { saveKeys(it) }
         setContent {
             LauncherApp(
                 resumeTick = resumeTick.intValue,
                 homeTick = homeTick.intValue,
+                keyTick = keyTick.intValue,
                 isHome = isHome.value,
                 onExit = { finish() },
             )
@@ -39,9 +44,29 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        saveKeys(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             isHome.value = true
             homeTick.intValue += 1
         }
+    }
+
+    /** scripts/set-keys.sh on the Mac sends keys as extras, so nobody has to type them with the remote. */
+    private fun saveKeys(intent: Intent) {
+        var changed = false
+        intent.getStringExtra(EXTRA_UNSPLASH_KEY)?.takeIf { it.isNotBlank() }?.let {
+            Prefs.setUnsplashKey(this, it)
+            changed = true
+        }
+        intent.getStringExtra(EXTRA_TMDB_KEY)?.takeIf { it.isNotBlank() }?.let {
+            Prefs.setTmdbKey(this, it)
+            changed = true
+        }
+        if (changed) keyTick.intValue += 1
+    }
+
+    companion object {
+        const val EXTRA_UNSPLASH_KEY = "unsplash_key"
+        const val EXTRA_TMDB_KEY = "tmdb_key"
     }
 }

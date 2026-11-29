@@ -7,7 +7,7 @@ A custom home screen for Jon's Google TV devices (TCL 65C835K, Thomson Streaming
 - The signing key lives in the repository's secrets and in a backup on Jon's Mac. It is never committed here.
 
 ## Version 0.1
-- Big clock and date over a landscape wallpaper that changes with the time of day.
+- Big clock and date over a wallpaper that changes with the time of day: landscape photos from Unsplash (needs an Unsplash access key, sent from the Mac with `scripts/set-keys.sh`), or a drawn landscape until then.
 - App dock: Stremio, YouTube, Netflix, iPlayer (whichever are installed), All apps, Settings.
 - All apps grid.
 - Shows up as a normal app too, so it can be tried before it becomes the home screen.

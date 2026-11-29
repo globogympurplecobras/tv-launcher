@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -52,8 +53,11 @@ private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val DateFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
 private val SoftShadow = Shadow(Color(0x59000000), Offset(0f, 2f), 12f)
 
+/** What the background is showing: a saved photo, or (with none available) the drawn landscape. */
+private data class Background(val phase: Phase, val photoId: String?, val photo: ImageBitmap?, val credit: String?)
+
 @Composable
-fun LauncherApp(resumeTick: Int, homeTick: Int, isHome: Boolean, onExit: () -> Unit) {
+fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, onExit: () -> Unit) {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var showAllApps by remember { mutableStateOf(false) }
@@ -80,9 +84,46 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, isHome: Boolean, onExit: () -> U
         }
     }
 
+    val phase = phaseFor(now.hour)
+    var background by remember { mutableStateOf(Background(phase, null, null, null)) }
+
+    // Wallpaper: show a saved photo for this time of day straight away, fetch new ones in the
+    // background (at most daily), then change photo every 30 minutes. Restarts when the time of
+    // day changes or a new Unsplash key arrives.
+    LaunchedEffect(phase, keyTick) {
+        var turn = 0
+        suspend fun showNext(): Boolean {
+            val photos = withContext(Dispatchers.IO) { UnsplashWallpapers.cached(context, phase) }
+            if (photos.isEmpty()) {
+                if (background.phase != phase) background = Background(phase, null, null, null)
+                return false
+            }
+            val candidates = photos.filter { it.id != background.photoId }.ifEmpty { photos }
+            val pick = candidates[turn++ % candidates.size]
+            val image = withContext(Dispatchers.IO) {
+                UnsplashWallpapers.decode(UnsplashWallpapers.photoFile(context, phase, pick))
+            } ?: return false
+            background = Background(phase, pick.id, image, "Photo by ${pick.author} on Unsplash")
+            withContext(Dispatchers.IO) { UnsplashWallpapers.trackUse(context, phase, pick) }
+            return true
+        }
+
+        val shown = showNext()
+        val arrived = withContext(Dispatchers.IO) {
+            runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) }.getOrDefault(false)
+        }
+        if (arrived && !shown) showNext()
+        while (true) {
+            delay(30L * 60 * 1000)
+            withContext(Dispatchers.IO) { runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) } }
+            showNext()
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Crossfade(targetState = phaseFor(now.hour), animationSpec = tween(2000), label = "wallpaper") { phase ->
-            LandscapeWallpaper(phase)
+        Crossfade(targetState = background, animationSpec = tween(2000), label = "wallpaper") { bg ->
+            val photo = bg.photo
+            if (photo != null) PhotoWallpaper(photo) else LandscapeWallpaper(bg.phase)
         }
         if (showAllApps) {
             AllAppsScreen(
@@ -94,6 +135,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, isHome: Boolean, onExit: () -> U
                 now = now,
                 apps = apps,
                 version = version,
+                credit = background.credit,
                 onLaunch = { AppRepository.launch(context, it) },
                 onAllApps = { showAllApps = true },
                 onSettings = { AppRepository.openSettings(context) },
@@ -107,6 +149,7 @@ private fun HomeScreen(
     now: LocalDateTime,
     apps: List<AppEntry>,
     version: String,
+    credit: String?,
     onLaunch: (String) -> Unit,
     onAllApps: () -> Unit,
     onSettings: () -> Unit,
@@ -147,11 +190,22 @@ private fun HomeScreen(
             Pill(text = "Settings", onClick = onSettings)
         }
 
-        BasicText(
-            text = version,
+        Column(
             modifier = Modifier.align(Alignment.BottomEnd),
-            style = TextStyle(color = Color(0x99FFFFFF), fontSize = 11.sp),
-        )
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (credit != null) {
+                BasicText(
+                    text = credit,
+                    style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 12.sp, shadow = SoftShadow),
+                )
+            }
+            BasicText(
+                text = version,
+                style = TextStyle(color = Color(0x99FFFFFF), fontSize = 10.sp),
+            )
+        }
     }
 
     LaunchedEffect(favourites.size) {
