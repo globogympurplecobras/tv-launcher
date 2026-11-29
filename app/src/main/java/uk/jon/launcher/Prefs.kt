@@ -7,6 +7,7 @@ object Prefs {
     private const val FILE = "launcher"
     private const val UNSPLASH_KEY = "unsplash_key"
     private const val TMDB_KEY = "tmdb_key"
+    private const val STREMIO_KEY = "stremio_auth"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -15,6 +16,13 @@ object Prefs {
 
     fun setUnsplashKey(context: Context, key: String) {
         prefs(context).edit().putString(UNSPLASH_KEY, key.trim()).apply()
+    }
+
+    fun stremioKey(context: Context): String? =
+        prefs(context).getString(STREMIO_KEY, null)?.takeIf { it.isNotBlank() }
+
+    fun setStremioKey(context: Context, key: String) {
+        prefs(context).edit().putString(STREMIO_KEY, key.trim()).apply()
     }
 
     fun tmdbKey(context: Context): String? =

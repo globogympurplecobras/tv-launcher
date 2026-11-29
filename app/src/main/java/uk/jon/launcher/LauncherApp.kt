@@ -26,15 +26,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -44,14 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-
-private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
-private val DateFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
-private val SoftShadow = Shadow(Color(0x59000000), Offset(0f, 2f), 12f)
 
 /** What the background is showing: a saved photo, or (with none available) the drawn landscape. */
 private data class Background(val phase: Phase, val photoId: String?, val photo: ImageBitmap?, val credit: String?)
@@ -59,9 +53,16 @@ private data class Background(val phase: Phase, val photoId: String?, val photo:
 @Composable
 fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, onExit: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var showAllApps by remember { mutableStateOf(false) }
     val version = remember { AppRepository.versionName(context) }
+
+    // Rows start from what's saved on the device, so they appear instantly (and offline).
+    var continueItems by remember { mutableStateOf(Stremio.cached(context)) }
+    var trending by remember { mutableStateOf(Tmdb.cached(context)) }
+    val stremioLinked = remember(keyTick) { Prefs.stremioKey(context) != null }
+    val tmdbLinked = remember(keyTick) { Prefs.tmdbKey(context) != null }
 
     LaunchedEffect(resumeTick) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
@@ -82,6 +83,17 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
             value = LocalDateTime.now()
             delay(1000L * (60 - value.second).coerceAtLeast(1))
         }
+    }
+
+    // Continue watching: refresh every time you come back to the launcher (e.g. after watching in Stremio).
+    LaunchedEffect(resumeTick, keyTick) {
+        withContext(Dispatchers.IO) { runCatching { Stremio.refresh(context) }.getOrNull() }
+            ?.let { continueItems = it }
+    }
+    // Trending: refresh at most every 6 hours (checked hourly).
+    LaunchedEffect(keyTick, now.hour) {
+        withContext(Dispatchers.IO) { runCatching { Tmdb.refreshIfStale(context) }.getOrNull() }
+            ?.let { trending = it }
     }
 
     val phase = phaseFor(now.hour)
@@ -134,82 +146,29 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
             HomeScreen(
                 now = now,
                 apps = apps,
+                continueItems = continueItems,
+                trending = trending,
+                stremioLinked = stremioLinked,
+                tmdbLinked = tmdbLinked,
                 version = version,
                 credit = background.credit,
+                focusKey = homeTick,
                 onLaunch = { AppRepository.launch(context, it) },
+                onContinue = { Stremio.open(context, it) },
+                onTrending = { item ->
+                    scope.launch {
+                        val imdb = withContext(Dispatchers.IO) { Tmdb.imdbId(context, item) }
+                        if (imdb != null) {
+                            Stremio.openDetail(context, if (item.mediaType == "movie") "movie" else "series", imdb)
+                        } else {
+                            AppRepository.launch(context, Stremio.PACKAGE)
+                        }
+                    }
+                },
                 onAllApps = { showAllApps = true },
                 onSettings = { AppRepository.openSettings(context) },
             )
         }
-    }
-}
-
-@Composable
-private fun HomeScreen(
-    now: LocalDateTime,
-    apps: List<AppEntry>,
-    version: String,
-    credit: String?,
-    onLaunch: (String) -> Unit,
-    onAllApps: () -> Unit,
-    onSettings: () -> Unit,
-) {
-    val favourites = FavouritePackages.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
-    val firstFocus = remember { FocusRequester() }
-
-    // Margins keep everything inside the TV/projector "safe area" (design revision 3).
-    Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp)) {
-        Column(Modifier.align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            BasicText(
-                text = now.format(TimeFormat),
-                style = TextStyle(color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Normal, shadow = SoftShadow),
-            )
-            BasicText(
-                text = now.format(DateFormat),
-                style = TextStyle(color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
-            )
-        }
-
-        Row(
-            modifier = Modifier.align(Alignment.BottomStart),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            favourites.forEachIndexed { index, app ->
-                Pill(
-                    text = app.label,
-                    onClick = { onLaunch(app.packageName) },
-                    modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                )
-            }
-            Pill(
-                text = "All apps",
-                onClick = onAllApps,
-                modifier = if (favourites.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier,
-            )
-            Pill(text = "Settings", onClick = onSettings)
-        }
-
-        Column(
-            modifier = Modifier.align(Alignment.BottomEnd),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (credit != null) {
-                BasicText(
-                    text = credit,
-                    style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 12.sp, shadow = SoftShadow),
-                )
-            }
-            BasicText(
-                text = version,
-                style = TextStyle(color = Color(0x99FFFFFF), fontSize = 10.sp),
-            )
-        }
-    }
-
-    LaunchedEffect(favourites.size) {
-        runCatching { firstFocus.requestFocus() }
     }
 }
 

@@ -59,7 +59,12 @@ class MainActivity : ComponentActivity() {
             changed = true
         }
         intent.getStringExtra(EXTRA_TMDB_KEY)?.takeIf { it.isNotBlank() }?.let {
+            if (it != Prefs.tmdbKey(this)) Tmdb.invalidate(this)
             Prefs.setTmdbKey(this, it)
+            changed = true
+        }
+        intent.getStringExtra(EXTRA_STREMIO_KEY)?.takeIf { it.isNotBlank() }?.let {
+            Prefs.setStremioKey(this, it)
             changed = true
         }
         if (changed) keyTick.intValue += 1
@@ -68,5 +73,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_UNSPLASH_KEY = "unsplash_key"
         const val EXTRA_TMDB_KEY = "tmdb_key"
+        const val EXTRA_STREMIO_KEY = "stremio_auth"
     }
 }
