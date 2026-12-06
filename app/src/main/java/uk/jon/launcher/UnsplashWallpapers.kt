@@ -26,21 +26,27 @@ data class CachedPhoto(
 /**
  * Landscape photos from Unsplash, picked to suit each time of day.
  *
- * - Asks Unsplash for 6 new photos per time of day at most once a day (about 4 requests a day,
- *   far below the 50-an-hour limit of a free key).
- * - Keeps up to 12 per time of day on the device, so wallpapers still show without internet.
+ * - Asks Unsplash for 10 new photos per time of day at most once a day, using a different search
+ *   each time for variety (hourly while fewer than 20 are saved, to fill up quickly). Far below
+ *   the 50-an-hour limit of a free key.
+ * - Keeps up to 24 per time of day on the device, so wallpapers still show without internet.
+ * - Shows them in a shuffled order, reshuffled each time round ([step]).
  * - Tells Unsplash when a photo is first used, as their API guidelines require.
  */
 object UnsplashWallpapers {
     private const val TAG = "Wallpapers"
     private const val DAY_MS = 24L * 60 * 60 * 1000
-    private const val KEEP_PER_PHASE = 12
+    private const val HOUR_MS = 60L * 60 * 1000
+    private const val KEEP_PER_PHASE = 24
+    private const val FILL_TO = 20
+    private const val PER_REQUEST = 10
 
+    // Several searches per time of day; one is picked at random for each fetch.
     private val queries = mapOf(
-        Phase.DAWN to "sunrise landscape",
-        Phase.DAY to "mountain lake landscape",
-        Phase.DUSK to "sunset landscape",
-        Phase.NIGHT to "night sky landscape",
+        Phase.DAWN to listOf("sunrise landscape", "misty morning landscape", "sunrise mountains", "dawn lake", "sunrise coast"),
+        Phase.DAY to listOf("mountain lake landscape", "alpine valley", "coastline landscape", "green hills landscape", "forest landscape", "lake district", "scottish highlands"),
+        Phase.DUSK to listOf("sunset landscape", "golden hour landscape", "sunset mountains", "sunset sea", "dusk countryside"),
+        Phase.NIGHT to listOf("night sky landscape", "milky way landscape", "starry night mountains", "aurora landscape", "moonlit landscape"),
     )
 
     private fun phaseDir(context: Context, phase: Phase): File =
@@ -60,11 +66,12 @@ object UnsplashWallpapers {
         val index = readIndex(dir)
         val newest = index.maxOfOrNull { it.fetchedAt } ?: 0L
         val now = System.currentTimeMillis()
-        if (now - newest < DAY_MS && index.size >= 4) return false
+        val gap = if (index.size < FILL_TO) HOUR_MS else DAY_MS
+        if (now - newest < gap) return false
 
-        val query = URLEncoder.encode(queries.getValue(phase), "UTF-8")
+        val query = URLEncoder.encode(queries.getValue(phase).random(), "UTF-8")
         val body = httpGet(
-            "https://api.unsplash.com/photos/random?count=6&orientation=landscape&content_filter=high&query=$query",
+            "https://api.unsplash.com/photos/random?count=$PER_REQUEST&orientation=landscape&content_filter=high&query=$query",
             key,
         )
         val results = JSONArray(body)
@@ -99,6 +106,40 @@ object UnsplashWallpapers {
         dir.listFiles()?.forEach { f -> if (f.name.endsWith(".jpg") && f.name !in keep) f.delete() }
         writeIndex(dir, merged)
         return true
+    }
+
+    /**
+     * The photo [delta] steps (1 = next, -1 = previous) from [currentId] in this time of day's
+     * shuffled order. Going past the end reshuffles (never repeating the photo just shown); newly
+     * downloaded photos are slotted in at random points still to come. [photos] must not be empty.
+     */
+    fun step(context: Context, phase: Phase, photos: List<CachedPhoto>, currentId: String?, delta: Int): CachedPhoto {
+        val byId = photos.associateBy { it.id }
+        val order = Prefs.wallpaperOrder(context, phase.name).filter { it in byId }.toMutableList()
+        if (order.isEmpty()) {
+            order += photos.map { it.id }.shuffled()
+        } else {
+            val start = order.indexOf(currentId) + 1
+            photos.map { it.id }.filter { it !in order }.shuffled().forEach { id ->
+                order.add((start..order.size).random(), id)
+            }
+        }
+        val index = order.indexOf(currentId)
+        val target = if (index < 0) 0 else index + delta
+        val pickId = when {
+            target >= order.size -> {
+                // Round again in a new order, not starting with the photo just shown.
+                val fresh = order.shuffled().toMutableList()
+                if (fresh.size > 1 && fresh.first() == currentId) fresh.add(fresh.removeAt(0))
+                order.clear()
+                order += fresh
+                order.first()
+            }
+            target < 0 -> order.last()
+            else -> order[target]
+        }
+        Prefs.setWallpaperOrder(context, phase.name, order)
+        return byId.getValue(pickId)
     }
 
     /** Lets Unsplash count a use of the photo (required by their guidelines). Safe to call repeatedly. */

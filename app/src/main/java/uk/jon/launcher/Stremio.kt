@@ -115,6 +115,11 @@ object Stremio {
         openUri(context, "stremio:///detail/$type/$imdbId")
     }
 
+    /** Opens a new episode in Stremio (used by the New episodes row). */
+    fun openEpisode(context: Context, item: NewEpisode) {
+        openUri(context, "stremio:///detail/series/${item.seriesId}/${item.videoId}")
+    }
+
     private fun openUri(context: Context, uri: String) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
             .setPackage(PACKAGE)

@@ -49,6 +49,14 @@ object Prefs {
         prefs(context).edit().putString("wp_last_$phase", id).putLong("wp_at_$phase", System.currentTimeMillis()).apply()
     }
 
+    /** The shuffled order wallpaper photos are shown in for a time of day (photo ids). */
+    fun wallpaperOrder(context: Context, phase: String): List<String> =
+        prefs(context).getString("wp_order_$phase", null)?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+
+    fun setWallpaperOrder(context: Context, phase: String, ids: List<String>) {
+        prefs(context).edit().putString("wp_order_$phase", ids.joinToString(",")).apply()
+    }
+
     /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */
     fun dockApps(context: Context): List<String> {
         val saved = prefs(context).getString(DOCK_APPS, null)?.split(",")?.map { it.trim() }

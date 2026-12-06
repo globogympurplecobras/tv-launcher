@@ -21,7 +21,7 @@ data class TrendingItem(
  */
 object Tmdb {
     private const val STALE_MS = 6L * 60 * 60 * 1000
-    private const val MAX_ITEMS = 12
+    private const val MAX_ITEMS = 30   // the row shows 12; "See more" shows the rest
     private const val MAX_CANDIDATES = 40   // two pages of trending, so 12 with streams can usually be found
 
     private fun cacheFile(context: Context) = File(context.filesDir, "tmdb-trending.json")
@@ -42,7 +42,7 @@ object Tmdb {
     }
 
     /**
-     * Keeps trending titles that have streams in Jon's Stremio add-ons (up to 12) and saves the
+     * Keeps trending titles that have streams in Jon's Stremio add-ons (up to 30) and saves the
      * result. Series are checked with S1 E1. Blocking: call off the main thread.
      */
     fun streamable(context: Context, candidates: List<TrendingItem>): List<TrendingItem> {

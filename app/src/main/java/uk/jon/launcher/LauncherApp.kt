@@ -2,7 +2,15 @@ package uk.jon.launcher
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -68,12 +77,22 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
     var detail by remember { mutableStateOf<DetailRequest?>(null) }
     // The tile the details page was opened from, so Back puts focus back on it.
     var returnTo by remember { mutableStateOf<String?>(null) }
+    // The wallpaper on its own (Up from the top row); Left/Right change the photo.
+    var showcase by remember { mutableStateOf(false) }
+    // The "See more" page being shown, or null.
+    var moreRow by remember { mutableStateOf<RowKind?>(null) }
     val version = remember { AppRepository.versionName(context) }
 
     // Rows start from what's saved on the device, so they appear instantly (and offline).
     var continueItems by remember { mutableStateOf(Stremio.cached(context)) }
     var trending by remember { mutableStateOf(Tmdb.cachedShown(context)) }
-    var watchlist by remember { mutableStateOf(Watchlist.cached(context)) }
+    var watchlistPool by remember { mutableStateOf(Watchlist.cached(context)) }
+    var newEpisodes by remember { mutableStateOf(NewEpisodes.load(context, network = false)) }
+    // The watchlist is shown in a random order, reshuffled every 3 hours and when the launcher is
+    // reopened after an hour or more away.
+    var shuffleSeed by remember { mutableIntStateOf(0) }
+    var shuffledAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    val watchlist = remember(watchlistPool, shuffleSeed) { watchlistPool.shuffled() }
     val stremioLinked = remember(keyTick) { Prefs.stremioKey(context) != null }
     val tmdbLinked = remember(keyTick) { Prefs.tmdbKey(context) != null }
 
@@ -86,12 +105,22 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
         swapSlot = null
         detail = null
         returnTo = null
+        showcase = false
+        moreRow = null
     }
 
     // Back closes "All apps". On the home screen it does nothing (unless opened as a normal app for testing).
     BackHandler {
         when {
+            showcase -> {
+                showcase = false
+                returnTo = TOP_KEY
+            }
             detail != null -> detail = null
+            moreRow != null -> {
+                returnTo = moreRow?.let { seeMoreKey(it) }
+                moreRow = null
+            }
             swapSlot != null -> swapSlot = null
             showAllApps -> showAllApps = false
             !isHome -> onExit()
@@ -106,15 +135,18 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
     }
 
     // Continue watching: refresh every time you come back to the launcher (e.g. after watching in Stremio).
+    // New episodes are worked out from the same library straight after.
     LaunchedEffect(resumeTick, keyTick) {
         withContext(Dispatchers.IO) { runCatching { Stremio.refresh(context) }.getOrNull() }
             ?.let { continueItems = it }
+        withContext(Dispatchers.IO) { runCatching { NewEpisodes.load(context, network = true) }.getOrNull() }
+            ?.let { newEpisodes = it }
     }
     // Watchlist and Trending: refreshed at most every 6 hours (checked hourly), then filtered to titles
     // that have streams in Jon's Stremio add-ons. One after the other, as they share the streams check.
     LaunchedEffect(keyTick, now.hour) {
         withContext(Dispatchers.IO) { runCatching { Watchlist.refreshIfStale(context) }.getOrNull() }
-            ?.let { watchlist = it }
+            ?.let { watchlistPool = it }
         withContext(Dispatchers.IO) {
             val fresh = runCatching { Tmdb.refreshIfStale(context) }.getOrNull()
             val candidates = fresh ?: Tmdb.cached(context).takeIf { Tmdb.cachedShown(context).isEmpty() }
@@ -122,55 +154,132 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
         }?.let { trending = it }
     }
 
+    LaunchedEffect(resumeTick, now.hour / 3) {
+        if (System.currentTimeMillis() - shuffledAt > 60L * 60 * 1000) {
+            shuffledAt = System.currentTimeMillis()
+            shuffleSeed++
+        }
+    }
+
     val phase = phaseFor(now)
     var background by remember { mutableStateOf(Background(phase, null, null, null)) }
+    // Crossfade length: slow for the automatic change, quick when changed with the remote.
+    var fadeMs by remember { mutableIntStateOf(2000) }
+    // Bumped when the photo is changed with the remote, so the 30-minute timer starts again.
+    var wallpaperTick by remember { mutableIntStateOf(0) }
+    var changeJob by remember { mutableStateOf<Job?>(null) }
+
+    // Shows the photo [delta] steps along this time of day's shuffled order (remembered on the
+    // device). When [starting], keeps the last photo if it was shown under 30 minutes ago, so a
+    // restart carries on where it was.
+    suspend fun showPhoto(p: Phase, delta: Int, starting: Boolean, fade: Int): Boolean {
+        val photos = withContext(Dispatchers.IO) { UnsplashWallpapers.cached(context, p) }
+        if (photos.isEmpty()) {
+            if (background.phase != p) background = Background(p, null, null, null)
+            return false
+        }
+        val (lastId, lastAt) = Prefs.lastWallpaper(context, p.name)
+        val last = photos.firstOrNull { it.id == lastId }
+        val keep = starting && last != null && System.currentTimeMillis() - lastAt < 30L * 60 * 1000
+        val pick = if (keep && last != null) last else withContext(Dispatchers.IO) {
+            UnsplashWallpapers.step(context, p, photos, lastId, delta)
+        }
+        if (background.photoId == pick.id && background.photo != null) return true
+        val image = withContext(Dispatchers.IO) {
+            UnsplashWallpapers.decode(UnsplashWallpapers.photoFile(context, p, pick))
+        } ?: return false
+        fadeMs = fade
+        background = Background(p, pick.id, image, "Photo by ${pick.author} on Unsplash")
+        if (!keep) Prefs.setLastWallpaper(context, p.name, pick.id)
+        withContext(Dispatchers.IO) { UnsplashWallpapers.trackUse(context, p, pick) }
+        return true
+    }
+
+    // Left/Right in the wallpaper view (ignored while the previous change is still loading).
+    fun changePhoto(delta: Int) {
+        if (changeJob?.isActive == true) return
+        changeJob = scope.launch {
+            if (showPhoto(phaseFor(LocalDateTime.now()), delta, starting = false, fade = 600)) wallpaperTick++
+        }
+    }
 
     // Wallpaper: show a saved photo for this time of day straight away, fetch new ones in the
-    // background (at most daily), then change photo every 30 minutes. Restarts when the time of
-    // day changes or a new Unsplash key arrives.
-    LaunchedEffect(phase, keyTick) {
-        // Goes through the saved photos in order, remembering where it got to on the device, so a
-        // restart carries on from the last photo (kept if it was shown under 30 minutes ago).
-        suspend fun showNext(starting: Boolean): Boolean {
-            val photos = withContext(Dispatchers.IO) { UnsplashWallpapers.cached(context, phase) }
-            if (photos.isEmpty()) {
-                if (background.phase != phase) background = Background(phase, null, null, null)
-                return false
-            }
-            val (lastId, lastAt) = Prefs.lastWallpaper(context, phase.name)
-            val lastIndex = photos.indexOfFirst { it.id == lastId }
-            val keep = starting && lastIndex >= 0 && System.currentTimeMillis() - lastAt < 30L * 60 * 1000
-            val pick = if (keep) photos[lastIndex] else photos[(lastIndex + 1).mod(photos.size)]
-            val image = withContext(Dispatchers.IO) {
-                UnsplashWallpapers.decode(UnsplashWallpapers.photoFile(context, phase, pick))
-            } ?: return false
-            background = Background(phase, pick.id, image, "Photo by ${pick.author} on Unsplash")
-            if (!keep) Prefs.setLastWallpaper(context, phase.name, pick.id)
-            withContext(Dispatchers.IO) { UnsplashWallpapers.trackUse(context, phase, pick) }
-            return true
-        }
-
-        val shown = showNext(starting = true)
+    // background, then change photo every 30 minutes. Restarts when the time of day changes, a new
+    // Unsplash key arrives or the photo is changed with the remote.
+    LaunchedEffect(phase, keyTick, wallpaperTick) {
+        val shown = showPhoto(phase, 1, starting = true, fade = 2000)
         val arrived = withContext(Dispatchers.IO) {
             runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) }.getOrDefault(false)
         }
-        if (arrived && !shown) showNext(starting = true)
+        if (arrived && !shown) showPhoto(phase, 1, starting = true, fade = 2000)
         while (true) {
             delay(30L * 60 * 1000)
             withContext(Dispatchers.IO) { runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) } }
-            showNext(starting = false)
+            showPhoto(phase, 1, starting = false, fade = 2000)
+        }
+    }
+
+    val scrim by animateFloatAsState(if (showcase) 0f else 1f, tween(600), label = "scrim")
+
+    fun openDetail(req: DetailRequest) {
+        returnTo = req.key
+        detail = req
+    }
+    fun prefetch(req: DetailRequest) {
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch {
+            delay(400)
+            withContext(Dispatchers.IO) { Details.prefetch(context, req) }
         }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Crossfade(targetState = background, animationSpec = tween(2000), label = "wallpaper") { bg ->
+        Crossfade(targetState = background, animationSpec = tween(fadeMs), label = "wallpaper") { bg ->
             val photo = bg.photo
-            if (photo != null) PhotoWallpaper(photo) else LandscapeWallpaper(bg.phase)
+            if (photo != null) PhotoWallpaper(photo, scrim = scrim) else LandscapeWallpaper(bg.phase, scrim = scrim)
         }
         val slot = swapSlot
         val shownDetail = detail
-        if (shownDetail != null) {
+        val more = moreRow
+        if (showcase) {
+            Showcase(
+                credit = background.credit,
+                hasPhotos = background.photo != null,
+                onStep = { changePhoto(it) },
+                onExit = {
+                    showcase = false
+                    returnTo = TOP_KEY
+                },
+            )
+        } else if (shownDetail != null) {
             DetailScreen(shownDetail)
+        } else if (more != null) homeState.SaveableStateProvider("more:${more.name}") {
+            val items = when (more) {
+                RowKind.CONTINUE -> continueItems.map { item ->
+                    GridItem("continue:${item.videoId}", item.name, item.meta, item.image, item.fallbackImage, big = true,
+                        progress = item.progress, onClick = { Stremio.open(context, item) })
+                }
+                RowKind.NEW_EPISODES -> newEpisodes.map { item ->
+                    GridItem("new:${item.videoId}", item.name, item.meta, item.image, item.fallbackImage, big = true,
+                        badge = "NEW", onClick = { Stremio.openEpisode(context, item) })
+                }
+                RowKind.WATCHLIST -> watchlist.map { item ->
+                    val req = watchlistRequest(item)
+                    GridItem(req.key, item.name, item.meta, item.image, item.poster, big = false,
+                        onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                }
+                RowKind.TRENDING -> trending.map { item ->
+                    val req = trendingRequest(item)
+                    GridItem(req.key, item.title, item.meta, item.image, null, big = false,
+                        onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                }
+            }
+            MoreScreen(
+                title = more.title,
+                note = if (more == RowKind.TRENDING) "Data from TMDB" else null,
+                items = items,
+                returnTo = returnTo,
+            )
         } else if (slot != null) {
             val current = apps.firstOrNull { it.packageName == dockApps[slot] }?.label
             AllAppsScreen(
@@ -195,6 +304,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 apps = apps,
                 dockApps = dockApps,
                 continueItems = continueItems,
+                newEpisodes = newEpisodes,
                 trending = trending,
                 watchlist = watchlist,
                 stremioLinked = stremioLinked,
@@ -205,23 +315,17 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 returnTo = returnTo,
                 onLaunch = { AppRepository.launch(context, it) },
                 onContinue = { Stremio.open(context, it) },
-                onTrending = { item ->
-                    val req = trendingRequest(item)
-                    returnTo = req.key
-                    detail = req
-                },
-                onWatchlist = { item ->
-                    val req = watchlistRequest(item)
-                    returnTo = req.key
-                    detail = req
-                },
+                onNewEpisode = { Stremio.openEpisode(context, it) },
+                onTrending = { openDetail(trendingRequest(it)) },
+                onWatchlist = { openDetail(watchlistRequest(it)) },
                 // Resting on a tile for a moment starts loading its details page in the background.
-                onTitleFocused = { req ->
-                    prefetchJob?.cancel()
-                    prefetchJob = scope.launch {
-                        delay(400)
-                        withContext(Dispatchers.IO) { Details.prefetch(context, req) }
-                    }
+                onTitleFocused = { prefetch(it) },
+                onSeeMore = { kind ->
+                    returnTo = null
+                    moreRow = kind
+                },
+                onShowcase = {
+                    showcase = true
                 },
                 onAllApps = { showAllApps = true },
                 onSettings = { AppRepository.openSettings(context) },
@@ -309,6 +413,66 @@ private fun AppTile(app: AppEntry, onClick: () -> Unit, modifier: Modifier = Mod
                     style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium),
                 )
             }
+        }
+    }
+}
+
+/**
+ * The wallpaper on its own: no clock, rows or dock. Left/Right change the photo; Down, OK or Back
+ * go back to the home screen. A small hint shows for a few seconds.
+ */
+@Composable
+private fun Showcase(credit: String?, hasPhotos: Boolean, onStep: (Int) -> Unit, onExit: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    var hintShown by remember { mutableStateOf(true) }
+    val hintAlpha by animateFloatAsState(if (hintShown) 1f else 0f, tween(800), label = "hint")
+    LaunchedEffect(Unit) {
+        runCatching { focus.requestFocus() }
+        delay(4000)
+        hintShown = false
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .focusRequester(focus)
+            .onKeyEvent { event ->
+                when (event.key) {
+                    Key.Back -> false   // handled by the Back handler
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (event.type == KeyEventType.KeyDown) {
+                            onStep(if (event.key == Key.DirectionRight) 1 else -1)
+                            hintShown = false
+                        }
+                        true
+                    }
+                    Key.DirectionDown, Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (event.type == KeyEventType.KeyUp) onExit()
+                        true
+                    }
+                    Key.DirectionUp -> true
+                    else -> false        // volume etc. still work
+                }
+            }
+            .focusable()
+            .padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp),
+    ) {
+        if (hasPhotos) {
+            BasicText(
+                text = "◀ ▶  Change photo     ▼  Back to home",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer { alpha = hintAlpha }
+                    .background(Glass, RoundedCornerShape(50))
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            )
+        }
+        if (credit != null) {
+            BasicText(
+                text = credit,
+                modifier = Modifier.align(Alignment.BottomEnd),
+                style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 12.sp, shadow = SoftShadow),
+            )
         }
     }
 }

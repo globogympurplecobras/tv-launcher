@@ -3,6 +3,7 @@ package uk.jon.launcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -41,12 +47,28 @@ import java.util.Locale
 private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val DateFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
 val SoftShadow = Shadow(Color(0x59000000), Offset(0f, 2f), 12f)
-private val CardText = Color(0xFFD5DAE3)
-private val CardScrim = Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD905070C))
+val CardText = Color(0xFFD5DAE3)
+val CardScrim = Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xD905070C))
 
 // Positions follow design revision 3 (1280×720 mockup = 960×540dp on the TV).
 private val ContinueTop = 159.dp   // 256px from top, minus the 33dp top margin
 private val DockReserve = 56.dp    // space kept clear above the bottom margin for the dock
+
+/** The rows on the home screen, top to bottom. */
+enum class RowKind(val title: String) {
+    CONTINUE("Continue watching"),
+    NEW_EPISODES("New episodes"),
+    WATCHLIST("From your watchlist"),
+    TRENDING("Trending this week"),
+}
+
+/** How many tiles a row shows on the home screen; the rest are behind "See more". */
+const val HOME_LIMIT = 12
+
+/** returnTo value meaning "focus the first tile of the top row" (after the wallpaper-only view). */
+const val TOP_KEY = "top"
+
+fun seeMoreKey(kind: RowKind) = "more:${kind.name}"
 
 @Composable
 fun HomeScreen(
@@ -54,6 +76,7 @@ fun HomeScreen(
     apps: List<AppEntry>,
     dockApps: List<String>,
     continueItems: List<ContinueItem>,
+    newEpisodes: List<NewEpisode>,
     trending: List<TrendingItem>,
     watchlist: List<WatchlistItem>,
     stremioLinked: Boolean,
@@ -64,23 +87,40 @@ fun HomeScreen(
     returnTo: String?,
     onLaunch: (String) -> Unit,
     onContinue: (ContinueItem) -> Unit,
+    onNewEpisode: (NewEpisode) -> Unit,
     onTrending: (TrendingItem) -> Unit,
     onWatchlist: (WatchlistItem) -> Unit,
     onTitleFocused: (DetailRequest) -> Unit,
+    onSeeMore: (RowKind) -> Unit,
+    onShowcase: () -> Unit,
     onAllApps: () -> Unit,
     onSettings: () -> Unit,
     onSwapDockSlot: (Int) -> Unit,
 ) {
-    // Slot number goes with each app so a swap replaces the right one (apps not installed are skipped).
     // Each dock slot with its app, or null if that app isn't installed any more (shown as "+ Add app",
     // once the app list has loaded, so the slot can still be filled).
     val favourites = dockApps.mapIndexedNotNull { slot, pkg ->
         val app = apps.firstOrNull { it.packageName == pkg }
         if (app != null || apps.isNotEmpty()) slot to app else null
     }
-    val firstContinue = remember { FocusRequester() }
+    val topFirst = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
     val backTile = remember { FocusRequester() }
+
+    fun sizeOf(kind: RowKind) = when (kind) {
+        RowKind.CONTINUE -> continueItems.size
+        RowKind.NEW_EPISODES -> newEpisodes.size
+        RowKind.WATCHLIST -> watchlist.size
+        RowKind.TRENDING -> trending.size
+    }
+    val rows = RowKind.entries.filter { sizeOf(it) > 0 }
+    // Pressing Up on the top row (or on the dock when there are no rows) shows the wallpaper on its own.
+    val top = rows.firstOrNull()
+
+    // A tile's focus hooks: first tile of the top row, and the tile to come back to after a details page.
+    fun tileMod(kind: RowKind, index: Int, key: String?): Modifier = Modifier
+        .then(if (kind == top && index == 0) Modifier.focusRequester(topFirst) else Modifier)
+        .then(if (key != null && key == returnTo) Modifier.focusRequester(backTile) else Modifier)
 
     // Margins keep everything inside the TV/projector "safe area".
     Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp)) {
@@ -95,8 +135,8 @@ fun HomeScreen(
             )
         }
 
-        // The rows sit in one column that scrolls as focus moves down (Continue watching, watchlist,
-        // trending), between the clock and the dock. Focusing a card scrolls it into view.
+        // The rows sit in one column that scrolls as focus moves down, between the clock and the dock.
+        // Focusing a card scrolls it into view. Each row shows up to 12, then a "See more" tile.
         Column(
             modifier = Modifier
                 .padding(top = ContinueTop, bottom = DockReserve)
@@ -106,16 +146,17 @@ fun HomeScreen(
         ) {
             // Continue watching (Stremio)
             when {
-                continueItems.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RowTitle("Continue watching")
-                    ScrollingRow {
-                        continueItems.forEachIndexed { index, item ->
-                            ContinueCard(
-                                item = item,
-                                onClick = { onContinue(item) },
-                                modifier = if (index == 0) Modifier.focusRequester(firstContinue) else Modifier,
-                            )
-                        }
+                continueItems.isNotEmpty() -> ContentRow(RowKind.CONTINUE.title, top == RowKind.CONTINUE, onShowcase) {
+                    continueItems.take(HOME_LIMIT).forEachIndexed { index, item ->
+                        BigCard(
+                            title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
+                            progress = item.progress, onClick = { onContinue(item) },
+                            modifier = tileMod(RowKind.CONTINUE, index, null),
+                        )
+                    }
+                    if (continueItems.size > HOME_LIMIT) {
+                        SeeMoreTile(continueItems.size - HOME_LIMIT, big = true, onClick = { onSeeMore(RowKind.CONTINUE) },
+                            modifier = tileMod(RowKind.CONTINUE, -1, seeMoreKey(RowKind.CONTINUE)))
                     }
                 }
                 !stremioLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -125,40 +166,53 @@ fun HomeScreen(
                 // Linked but nothing in progress: no row.
             }
 
-            // From your watchlist (Letterboxd via Stremboxd), only films with streams
+            // New episodes of series being watched in Stremio
+            if (newEpisodes.isNotEmpty()) {
+                ContentRow(RowKind.NEW_EPISODES.title, top == RowKind.NEW_EPISODES, onShowcase) {
+                    newEpisodes.take(HOME_LIMIT).forEachIndexed { index, item ->
+                        BigCard(
+                            title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
+                            progress = null, badge = "NEW", onClick = { onNewEpisode(item) },
+                            modifier = tileMod(RowKind.NEW_EPISODES, index, null),
+                        )
+                    }
+                    if (newEpisodes.size > HOME_LIMIT) {
+                        SeeMoreTile(newEpisodes.size - HOME_LIMIT, big = true, onClick = { onSeeMore(RowKind.NEW_EPISODES) },
+                            modifier = tileMod(RowKind.NEW_EPISODES, -1, seeMoreKey(RowKind.NEW_EPISODES)))
+                    }
+                }
+            }
+
+            // From your watchlist (Letterboxd via Stremboxd), only films with streams, shuffled
             if (watchlist.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RowTitle("From your watchlist")
-                    ScrollingRow {
-                        watchlist.forEach { item ->
-                            CompactTile(
-                                item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
-                                onFocused = { onTitleFocused(watchlistRequest(item)) },
-                                modifier = if (watchlistKey(item) == returnTo) Modifier.focusRequester(backTile) else Modifier,
-                            )
-                        }
+                ContentRow(RowKind.WATCHLIST.title, top == RowKind.WATCHLIST, onShowcase) {
+                    watchlist.take(HOME_LIMIT).forEachIndexed { index, item ->
+                        CompactTile(
+                            item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
+                            onFocused = { onTitleFocused(watchlistRequest(item)) },
+                            modifier = tileMod(RowKind.WATCHLIST, index, watchlistKey(item)),
+                        )
+                    }
+                    if (watchlist.size > HOME_LIMIT) {
+                        SeeMoreTile(watchlist.size - HOME_LIMIT, big = false, onClick = { onSeeMore(RowKind.WATCHLIST) },
+                            modifier = tileMod(RowKind.WATCHLIST, -1, seeMoreKey(RowKind.WATCHLIST)))
                     }
                 }
             }
 
             // Trending this week (TMDB), only titles with streams
             when {
-                trending.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                        RowTitle("Trending this week")
-                        BasicText(
-                            "Data from TMDB",
-                            style = TextStyle(color = CardText, fontSize = 12.sp, shadow = SoftShadow),
+                trending.isNotEmpty() -> ContentRow(RowKind.TRENDING.title, top == RowKind.TRENDING, onShowcase, note = "Data from TMDB") {
+                    trending.take(HOME_LIMIT).forEachIndexed { index, item ->
+                        CompactTile(
+                            item.title, item.meta, item.image, null, onClick = { onTrending(item) },
+                            onFocused = { onTitleFocused(trendingRequest(item)) },
+                            modifier = tileMod(RowKind.TRENDING, index, trendingKey(item)),
                         )
                     }
-                    ScrollingRow {
-                        trending.forEach { item ->
-                            CompactTile(
-                                item.title, item.meta, item.image, null, onClick = { onTrending(item) },
-                                onFocused = { onTitleFocused(trendingRequest(item)) },
-                                modifier = if (trendingKey(item) == returnTo) Modifier.focusRequester(backTile) else Modifier,
-                            )
-                        }
+                    if (trending.size > HOME_LIMIT) {
+                        SeeMoreTile(trending.size - HOME_LIMIT, big = false, onClick = { onSeeMore(RowKind.TRENDING) },
+                            modifier = tileMod(RowKind.TRENDING, -1, seeMoreKey(RowKind.TRENDING)))
                     }
                 }
                 !tmdbLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -170,7 +224,7 @@ fun HomeScreen(
 
         // App dock
         Row(
-            modifier = Modifier.align(Alignment.BottomStart),
+            modifier = Modifier.align(Alignment.BottomStart).upOpens(top == null, onShowcase),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -209,18 +263,65 @@ fun HomeScreen(
     }
 
     // Start on the first "Continue watching" card if there is one, otherwise the dock.
-    // Also re-applied whenever Home is pressed. Coming back from a details page, focus goes
-    // back to the tile it was opened from.
-    val startOnContinue = continueItems.isNotEmpty()
-    val backTileShown = returnTo != null &&
-        (watchlist.any { watchlistKey(it) == returnTo } || trending.any { trendingKey(it) == returnTo })
-    LaunchedEffect(focusKey, startOnContinue, favourites.isNotEmpty(), backTileShown) {
+    // Also re-applied whenever Home is pressed. Coming back from a details page or a "See more"
+    // page, focus goes back to the tile it was opened from; from the wallpaper view, to the top row.
+    val shownKeys = buildSet {
+        watchlist.take(HOME_LIMIT).forEach { add(watchlistKey(it)) }
+        trending.take(HOME_LIMIT).forEach { add(trendingKey(it)) }
+        rows.filter { sizeOf(it) > HOME_LIMIT }.forEach { add(seeMoreKey(it)) }
+    }
+    val backTileShown = returnTo != null && returnTo in shownKeys
+    val wantTop = top != null && (returnTo == TOP_KEY || top == RowKind.CONTINUE)
+    LaunchedEffect(focusKey, returnTo, backTileShown, wantTop, favourites.isNotEmpty()) {
         runCatching {
             when {
                 backTileShown -> backTile.requestFocus()
-                startOnContinue -> firstContinue.requestFocus()
+                wantTop -> topFirst.requestFocus()
                 else -> firstDock.requestFocus()
             }
+        }
+    }
+}
+
+/** A row with its title; on the top row, Up opens the wallpaper-only view. */
+@Composable
+private fun ContentRow(title: String, isTop: Boolean, onUp: () -> Unit, note: String? = null, content: @Composable () -> Unit) {
+    Column(Modifier.upOpens(isTop, onUp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (note == null) {
+            RowTitle(title)
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                RowTitle(title)
+                BasicText(note, style = TextStyle(color = CardText, fontSize = 12.sp, shadow = SoftShadow))
+            }
+        }
+        ScrollingRow(content)
+    }
+}
+
+/** Catches Up before focus tries to move (there's nothing focusable above the top row). */
+private fun Modifier.upOpens(enabled: Boolean, action: () -> Unit): Modifier =
+    if (!enabled) this else onPreviewKeyEvent { event ->
+        if (event.key == Key.DirectionUp) {
+            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) action()
+            true
+        } else {
+            false
+        }
+    }
+
+/** The last tile in a row: opens the full list. */
+@Composable
+private fun SeeMoreTile(extra: Int, big: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val width = if (big) 192.dp else 136.dp
+    val height = if (big) 108.dp else 76.dp
+    FocusSurface(onClick = onClick, shape = RoundedCornerShape(if (big) 10.dp else 9.dp), modifier = modifier.size(width, height)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(
+                "See more",
+                style = TextStyle(color = Color.White, fontSize = if (big) 16.sp else 14.sp, fontWeight = FontWeight.SemiBold),
+            )
+            BasicText("+$extra", style = TextStyle(color = CardText, fontSize = 12.sp))
         }
     }
 }
@@ -258,48 +359,74 @@ private fun ScrollingRow(content: @Composable () -> Unit) {
     }
 }
 
+/** The large card used by Continue watching and New episodes (and their "See more" pages). */
 @Composable
-private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FocusSurface(onClick = onClick, shape = RoundedCornerShape(10.dp), modifier = modifier.size(192.dp, 108.dp)) {
-        RemoteImage(item.image, item.fallbackImage, width = 384, height = 216, modifier = Modifier.fillMaxSize())
+fun BigCard(
+    title: String, meta: String, image: String?, fallbackImage: String?, progress: Float?,
+    onClick: () -> Unit, modifier: Modifier = Modifier, badge: String? = null, onFocused: () -> Unit = {},
+    fill: Boolean = false,
+) {
+    FocusSurface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .then(if (fill) Modifier.aspectRatio(16f / 9f) else Modifier.size(192.dp, 108.dp)),
+    ) {
+        RemoteImage(image, fallbackImage, width = 384, height = 216, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(CardScrim))
+        if (badge != null) {
+            BasicText(
+                text = badge,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .background(Color.White, RoundedCornerShape(50))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                style = TextStyle(color = Color(0xFF05070C), fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            )
+        }
         Column(
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             BasicText(
-                text = item.name,
+                text = title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
             )
             BasicText(
-                text = item.meta,
+                text = meta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(color = CardText, fontSize = 13.sp),
             )
         }
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x33FFFFFF)))
-        Box(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth(item.progress.coerceIn(0.02f, 1f))
-                .height(4.dp)
-                .background(Color.White)
-        )
+        if (progress != null) {
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x33FFFFFF)))
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(progress.coerceIn(0.02f, 1f))
+                    .height(4.dp)
+                    .background(Color.White)
+            )
+        }
     }
 }
 
 @Composable
-private fun CompactTile(
+fun CompactTile(
     title: String, meta: String, image: String?, fallbackImage: String?, onClick: () -> Unit,
-    onFocused: () -> Unit = {}, modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {}, modifier: Modifier = Modifier, fill: Boolean = false,
 ) {
     FocusSurface(
         onClick = onClick,
         shape = RoundedCornerShape(9.dp),
-        modifier = modifier.onFocusChanged { if (it.isFocused) onFocused() }.size(136.dp, 76.dp),
+        modifier = modifier
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .then(if (fill) Modifier.aspectRatio(16f / 9f) else Modifier.size(136.dp, 76.dp)),
     ) {
         RemoteImage(image, fallbackImage, width = 300, height = 169, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(CardScrim))

@@ -100,7 +100,7 @@ private val farRidge = listOf(0f to 430f, 160f to 350f, 300f to 410f, 470f to 30
 private val midRidge = listOf(0f to 500f, 200f to 430f, 380f to 490f, 560f to 420f, 760f to 500f, 940f to 440f, 1120f to 500f, 1280f to 450f)
 
 @Composable
-fun LandscapeWallpaper(phase: Phase, modifier: Modifier = Modifier) {
+fun LandscapeWallpaper(phase: Phase, modifier: Modifier = Modifier, scrim: Float = 1f) {
     val p = palettes.getValue(phase)
     Canvas(modifier.fillMaxSize()) {
         val sx = size.width / 1280f
@@ -128,13 +128,16 @@ fun LandscapeWallpaper(phase: Phase, modifier: Modifier = Modifier) {
         }
         drawPath(near, p.near)
 
-        drawScrims(p.topScrim, p.midScrim, p.bottomScrim)
+        drawScrims(p.topScrim * scrim, p.midScrim * scrim, p.bottomScrim * scrim)
     }
 }
 
-/** A real photo filling the screen, darkened top and bottom so the clock and dock stay readable. */
+/**
+ * A real photo filling the screen, darkened top and bottom so the clock and dock stay readable.
+ * [scrim] 0..1 fades the darkening (0 in the wallpaper-only view).
+ */
 @Composable
-fun PhotoWallpaper(photo: ImageBitmap, modifier: Modifier = Modifier) {
+fun PhotoWallpaper(photo: ImageBitmap, modifier: Modifier = Modifier, scrim: Float = 1f) {
     Box(modifier.fillMaxSize()) {
         Image(
             bitmap = photo,
@@ -142,8 +145,8 @@ fun PhotoWallpaper(photo: ImageBitmap, modifier: Modifier = Modifier) {
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        Canvas(Modifier.fillMaxSize()) {
-            drawScrims(top = 0.5f, mid = 0.45f, bottom = 0.82f)
+        if (scrim > 0f) Canvas(Modifier.fillMaxSize()) {
+            drawScrims(top = 0.5f * scrim, mid = 0.45f * scrim, bottom = 0.82f * scrim)
         }
     }
 }

@@ -215,15 +215,17 @@ object Streams {
 data class WatchlistItem(val imdbId: String, val name: String, val meta: String, val image: String, val poster: String?)
 
 /**
- * "From your watchlist": reads the watchlist catalog of the Stremboxd add-on installed in Stremio,
- * keeps films that have streams (newest additions first, as Stremboxd lists them) and saves the
- * result so the row shows instantly. Refreshed at most every 6 hours.
+ * "From your watchlist": reads the watchlist catalog of the Stremboxd add-on installed in Stremio
+ * (several pages if it has them), picks films at random from the whole list, keeps up to 40 that have
+ * streams and saves them so the row shows instantly. Refreshed (with a new random pick) at most every
+ * 6 hours; the home screen also shuffles which ones it shows.
  */
 object Watchlist {
     private const val TAG = "Watchlist"
     private const val STALE_MS = 6L * 60 * 60 * 1000
-    private const val MAX_ITEMS = 12
-    private const val MAX_CHECKED = 60
+    private const val MAX_ITEMS = 40      // films kept (the row shows 12, "See more" shows them all)
+    private const val MAX_CHECKED = 150   // random films checked for streams, at most
+    private const val MAX_PAGES = 6
 
     private fun cacheFile(context: Context) = File(context.filesDir, "watchlist.json")
 
@@ -246,13 +248,35 @@ object Watchlist {
             save(context, JSONArray(), found = false)
             return emptyList()
         }
-        val metas = runCatching {
-            JSONObject(Net.get("${addon.base}/catalog/movie/${Uri.encode(catalogId)}.json")).optJSONArray("metas")
+        val catalogUrl = "${addon.base}/catalog/movie/${Uri.encode(catalogId)}"
+        val first = runCatching {
+            JSONObject(Net.get("$catalogUrl.json")).optJSONArray("metas")
         }.onFailure { Log.w(TAG, "Couldn't read the watchlist", it) }.getOrNull() ?: return null
+        // Stremio catalogs page with "skip"; keep asking until a page brings nothing new.
+        val all = mutableListOf<JSONObject>()
+        val seen = mutableSetOf<String>()
+        fun addPage(arr: JSONArray): Int {
+            var added = 0
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                if (seen.add(m.optString("id"))) {
+                    all += m
+                    added++
+                }
+            }
+            return added
+        }
+        addPage(first)
+        var pages = 1
+        while (pages < MAX_PAGES && first.length() > 0) {
+            val next = runCatching { JSONObject(Net.get("$catalogUrl/skip=${all.size}.json")).optJSONArray("metas") }
+                .getOrNull() ?: break
+            if (addPage(next) == 0) break
+            pages++
+        }
 
         val candidates = mutableListOf<WatchlistItem>()
-        for (i in 0 until minOf(metas.length(), MAX_CHECKED)) {
-            val m = metas.optJSONObject(i) ?: continue
+        for (m in all.shuffled().take(MAX_CHECKED)) {
             val id = m.optString("id")
             if (!id.startsWith("tt")) continue
             val year = m.optString("releaseInfo").take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }
