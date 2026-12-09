@@ -69,7 +69,8 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     val scope = rememberCoroutineScope()
     // Keeps the home screen's scroll positions while a details page or All apps is open.
     val homeState = rememberSaveableStateHolder()
-    var prefetchJob by remember { mutableStateOf<Job?>(null) }
+    // Not state: changing it on every focus move mustn't redraw the whole screen.
+    val prefetchJob = remember { arrayOfNulls<Job>(1) }
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var showAllApps by remember { mutableStateOf(false) }
     var dockApps by remember { mutableStateOf(Prefs.dockApps(context)) }
@@ -268,15 +269,15 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     val night = nightActive(nightMode, phase)
     val nightAmount by animateFloatAsState(if (night) 1f else 0f, tween(1500), label = "night")
     // Rows switched off in Settings aren't shown; the rest keep the chosen order.
-    val shownRows = rowOrder.filter { it !in rowsOff }
+    val shownRows = remember(rowOrder, rowsOff) { rowOrder.filter { it !in rowsOff } }
 
     fun openDetail(req: DetailRequest) {
         returnTo = req.key
         detail = req
     }
     fun prefetch(req: DetailRequest) {
-        prefetchJob?.cancel()
-        prefetchJob = scope.launch {
+        prefetchJob[0]?.cancel()
+        prefetchJob[0] = scope.launch {
             delay(400)
             withContext(Dispatchers.IO) { Details.prefetch(context, req) }
         }

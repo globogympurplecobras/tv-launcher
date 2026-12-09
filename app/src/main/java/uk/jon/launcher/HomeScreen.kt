@@ -1,6 +1,16 @@
 package uk.jon.launcher
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -84,6 +94,7 @@ const val TOP_KEY = "top"
 
 fun seeMoreKey(kind: RowKind) = "more:${kind.name}"
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     now: LocalDateTime,
@@ -162,8 +173,11 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp)) {
         Clock(now, weather, night, Modifier.align(Alignment.TopStart))
 
-        // The rows sit in one column that scrolls as focus moves down, between the clock and the dock.
-        // Focusing a card scrolls it into view. Each row shows up to 12, then a "See more" tile.
+        // The rows sit in one column between the clock and the dock. It only scrolls when focus moves to
+        // another row (that row slides to the top); moving left/right never moves it up or down.
+        // Each row shows up to 12, then a "See more" tile.
+        val sidewaysSpec = LocalBringIntoViewSpec.current
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
         Column(
             modifier = Modifier
                 .padding(top = ContinueTop, bottom = DockReserve)
@@ -176,7 +190,7 @@ fun HomeScreen(
                 when (kind) {
                     // Continue watching (Stremio)
                     RowKind.CONTINUE -> when {
-                        continueItems.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase) {
+                        continueItems.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
                             continueItems.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 BigCard(
                                     title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
@@ -199,7 +213,7 @@ fun HomeScreen(
 
                     // Because you watched … (TMDB recommendations for the last thing finished), only titles with streams
                     RowKind.BECAUSE -> if (because != null && becauseItems.isNotEmpty()) {
-                        ContentRow(because.title, top == kind, onShowcase, note = "Data from TMDB") {
+                        ContentRow(because.title, top == kind, onShowcase, rowsScroll, sidewaysSpec, note = "Data from TMDB") {
                             becauseItems.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.title, item.meta, item.image, null, onClick = { onBecause(item) },
@@ -216,7 +230,7 @@ fun HomeScreen(
 
                     // New episodes of series being watched in Stremio
                     RowKind.NEW_EPISODES -> if (newEpisodes.isNotEmpty()) {
-                        ContentRow(kind.title, top == kind, onShowcase) {
+                        ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
                             newEpisodes.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 BigCard(
                                     title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
@@ -233,7 +247,7 @@ fun HomeScreen(
 
                     // From your watchlist (Letterboxd via Stremboxd), only films with streams, shuffled
                     RowKind.WATCHLIST -> if (watchlist.isNotEmpty()) {
-                        ContentRow(kind.title, top == kind, onShowcase) {
+                        ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
                             watchlist.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
@@ -250,7 +264,7 @@ fun HomeScreen(
 
                     // Popular on Letterboxd this week (via Stremboxd), only films with streams
                     RowKind.POPULAR -> if (popular.isNotEmpty()) {
-                        ContentRow(kind.title, top == kind, onShowcase) {
+                        ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
                             popular.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.name, item.meta, item.image, item.poster, onClick = { onPopular(item) },
@@ -267,7 +281,7 @@ fun HomeScreen(
 
                     // Trending this week (TMDB), rated 6.5+ and only titles with streams
                     RowKind.TRENDING -> when {
-                        trending.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase, note = "Data from TMDB") {
+                        trending.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec, note = "Data from TMDB") {
                             trending.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.title, item.meta, item.image, null, onClick = { onTrending(item) },
@@ -288,6 +302,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
 
         // App dock. While it has focus it opens out into the app shelf: bigger tiles on a glass panel.
@@ -431,10 +446,37 @@ fun Clock(now: LocalDateTime, weather: Weather?, dim: Boolean, modifier: Modifie
     }
 }
 
-/** A row with its title; on the top row, Up opens the wallpaper-only view. */
+/** Stops the rows column scrolling by itself when a tile gets focus (ContentRow scrolls it instead). */
+@OptIn(ExperimentalFoundationApi::class)
+private val NoAutoScroll = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+/**
+ * A row with its title; on the top row, Up opens the wallpaper-only view. When focus comes into the row
+ * from elsewhere, the rows column slides it to the top; moving along the row doesn't move the column.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContentRow(title: String, isTop: Boolean, onUp: () -> Unit, note: String? = null, content: @Composable () -> Unit) {
-    Column(Modifier.upOpens(isTop, onUp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun ContentRow(
+    title: String,
+    isTop: Boolean,
+    onUp: () -> Unit,
+    scroll: ScrollState,
+    sidewaysSpec: BringIntoViewSpec,
+    note: String? = null,
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    // Where this row sits in the column (not state: reading it shouldn't redraw anything).
+    val top = remember { FloatArray(1) }
+    Column(
+        Modifier
+            .onPlaced { top[0] = it.positionInParent().y }
+            .onFocusChanged { if (it.hasFocus) scope.launch { scroll.animateScrollTo(top[0].roundToInt()) } }
+            .upOpens(isTop, onUp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         if (note == null) {
             RowTitle(title)
         } else {
@@ -443,7 +485,10 @@ private fun ContentRow(title: String, isTop: Boolean, onUp: () -> Unit, note: St
                 BasicText(note, style = TextStyle(color = CardText, fontSize = 12.sp, shadow = SoftShadow))
             }
         }
-        ScrollingRow(content)
+        // Sideways scrolling inside the row works as normal.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides sidewaysSpec) {
+            ScrollingRow(content)
+        }
     }
 }
 
