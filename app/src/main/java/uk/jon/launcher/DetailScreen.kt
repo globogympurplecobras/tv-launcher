@@ -92,7 +92,7 @@ fun DetailScreen(req: DetailRequest) {
 
         Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 36.dp, bottom = 36.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Eyebrow(req.eyebrow, trending = req.eyebrow.startsWith("Trending"))
+                Eyebrow(req.eyebrow, trending = !req.eyebrow.startsWith("From your watchlist"))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     BasicText(
                         text = d?.title ?: req.title,

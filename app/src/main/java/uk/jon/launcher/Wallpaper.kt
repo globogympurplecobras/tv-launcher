@@ -25,8 +25,8 @@ import kotlin.math.sin
 enum class Phase { DAWN, DAY, DUSK, NIGHT }
 
 // Sun times are worked out for London: close enough (within about half an hour) anywhere in the UK.
-private const val LATITUDE = 51.5
-private const val LONGITUDE = -0.13
+const val LATITUDE = 51.5
+const val LONGITUDE = -0.13
 
 /**
  * Time of day from the real sunrise and sunset (worked out on the device, no internet needed):
@@ -166,4 +166,26 @@ private fun DrawScope.drawScrims(top: Float, mid: Float, bottom: Float) {
             1f to ScrimColour.copy(alpha = bottom),
         )
     )
+}
+
+/**
+ * Night mode: a warm, dark wash over the wallpaper (launcher only; the TV's own backlight isn't touched).
+ * [amount] 0..1 so it can fade in and out.
+ */
+@Composable
+fun NightOverlay(amount: Float, modifier: Modifier = Modifier) {
+    if (amount <= 0f) return
+    Canvas(modifier.fillMaxSize()) {
+        // Dark amber: darkens and warms at the same time (no blend modes, so it's cheap and predictable).
+        drawRect(NightWash, alpha = 0.45f * amount)
+    }
+}
+
+private val NightWash = Color(0xFF2B1503)
+
+/** Whether night mode is on right now for [mode]: automatic follows the night phase (dusk + 45 min until dawn). */
+fun nightActive(mode: NightMode, phase: Phase): Boolean = when (mode) {
+    NightMode.ON -> true
+    NightMode.OFF -> false
+    NightMode.AUTO -> phase == Phase.NIGHT
 }

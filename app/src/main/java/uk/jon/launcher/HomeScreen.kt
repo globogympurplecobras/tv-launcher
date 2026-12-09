@@ -69,8 +69,10 @@ private val DockReserve = 56.dp    // space kept clear above the bottom margin f
 /** The rows on the home screen, top to bottom. */
 enum class RowKind(val title: String) {
     CONTINUE("Continue watching"),
+    BECAUSE("Because you watched…"),
     NEW_EPISODES("New episodes"),
     WATCHLIST("From your watchlist"),
+    POPULAR("Popular on Letterboxd"),
     TRENDING("Trending this week"),
 }
 
@@ -91,6 +93,11 @@ fun HomeScreen(
     newEpisodes: List<NewEpisode>,
     trending: List<TrendingItem>,
     watchlist: List<WatchlistItem>,
+    because: BecauseRow?,
+    popular: List<WatchlistItem>,
+    rowOrder: List<RowKind>,
+    weather: Weather?,
+    night: Boolean,
     stremioLinked: Boolean,
     tmdbLinked: Boolean,
     version: String,
@@ -105,6 +112,8 @@ fun HomeScreen(
     onNewEpisode: (NewEpisode) -> Unit,
     onTrending: (TrendingItem) -> Unit,
     onWatchlist: (WatchlistItem) -> Unit,
+    onBecause: (TrendingItem) -> Unit,
+    onPopular: (WatchlistItem) -> Unit,
     onTitleFocused: (DetailRequest) -> Unit,
     onSeeMore: (RowKind) -> Unit,
     onShowcase: () -> Unit,
@@ -130,13 +139,17 @@ fun HomeScreen(
     val dockAlpha by animateFloatAsState(if (dockFocused) 1f else 0f, tween(200), label = "dockAlpha")
     DisposableEffect(Unit) { onDispose { onDockFocusChanged(false) } }
 
+    val becauseItems = because?.items ?: emptyList()
     fun sizeOf(kind: RowKind) = when (kind) {
         RowKind.CONTINUE -> continueItems.size
+        RowKind.BECAUSE -> becauseItems.size
         RowKind.NEW_EPISODES -> newEpisodes.size
         RowKind.WATCHLIST -> watchlist.size
+        RowKind.POPULAR -> popular.size
         RowKind.TRENDING -> trending.size
     }
-    val rows = RowKind.entries.filter { sizeOf(it) > 0 }
+    // Rows in the order chosen in Settings (rows switched off aren't passed in); empty rows are skipped.
+    val rows = rowOrder.filter { sizeOf(it) > 0 }
     // Pressing Up on the top row (or on the dock when there are no rows) shows the wallpaper on its own.
     val top = rows.firstOrNull()
 
@@ -147,7 +160,7 @@ fun HomeScreen(
 
     // Margins keep everything inside the TV/projector "safe area".
     Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp)) {
-        Clock(now, Modifier.align(Alignment.TopStart))
+        Clock(now, weather, night, Modifier.align(Alignment.TopStart))
 
         // The rows sit in one column that scrolls as focus moves down, between the clock and the dock.
         // Focusing a card scrolls it into view. Each row shows up to 12, then a "See more" tile.
@@ -159,80 +172,120 @@ fun HomeScreen(
                 .verticalScroll(rowsScroll),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Continue watching (Stremio)
-            when {
-                continueItems.isNotEmpty() -> ContentRow(RowKind.CONTINUE.title, top == RowKind.CONTINUE, onShowcase) {
-                    continueItems.take(HOME_LIMIT).forEachIndexed { index, item ->
-                        BigCard(
-                            title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
-                            progress = item.progress, onClick = { onContinue(item) },
-                            modifier = tileMod(RowKind.CONTINUE, index, null),
-                        )
+            for (kind in rowOrder) {
+                when (kind) {
+                    // Continue watching (Stremio)
+                    RowKind.CONTINUE -> when {
+                        continueItems.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase) {
+                            continueItems.take(HOME_LIMIT).forEachIndexed { index, item ->
+                                BigCard(
+                                    title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
+                                    progress = item.progress, onClick = { onContinue(item) },
+                                    modifier = tileMod(kind, index, null),
+                                )
+                            }
+                            if (continueItems.size > HOME_LIMIT) {
+                                SeeMoreTile(continueItems.size - HOME_LIMIT, big = true, onClick = { onSeeMore(kind) },
+                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                            }
+                        }
+                        !stremioLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RowTitle("Continue watching")
+                            Hint("Link Stremio from your Mac (scripts/stremio-login.sh) to see what you're part-way through.")
+                        }
+                        // Linked but nothing in progress: no row.
+                        else -> Unit
                     }
-                    if (continueItems.size > HOME_LIMIT) {
-                        SeeMoreTile(continueItems.size - HOME_LIMIT, big = true, onClick = { onSeeMore(RowKind.CONTINUE) },
-                            modifier = tileMod(RowKind.CONTINUE, -1, seeMoreKey(RowKind.CONTINUE)))
-                    }
-                }
-                !stremioLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RowTitle("Continue watching")
-                    Hint("Link Stremio from your Mac (scripts/stremio-login.sh) to see what you're part-way through.")
-                }
-                // Linked but nothing in progress: no row.
-            }
 
-            // New episodes of series being watched in Stremio
-            if (newEpisodes.isNotEmpty()) {
-                ContentRow(RowKind.NEW_EPISODES.title, top == RowKind.NEW_EPISODES, onShowcase) {
-                    newEpisodes.take(HOME_LIMIT).forEachIndexed { index, item ->
-                        BigCard(
-                            title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
-                            progress = null, badge = "NEW", onClick = { onNewEpisode(item) },
-                            modifier = tileMod(RowKind.NEW_EPISODES, index, null),
-                        )
+                    // Because you watched … (TMDB recommendations for the last thing finished), only titles with streams
+                    RowKind.BECAUSE -> if (because != null && becauseItems.isNotEmpty()) {
+                        ContentRow(because.title, top == kind, onShowcase, note = "Data from TMDB") {
+                            becauseItems.take(HOME_LIMIT).forEachIndexed { index, item ->
+                                CompactTile(
+                                    item.title, item.meta, item.image, null, onClick = { onBecause(item) },
+                                    onFocused = { onTitleFocused(becauseRequest(item, because)) },
+                                    modifier = tileMod(kind, index, becauseKey(item)),
+                                )
+                            }
+                            if (becauseItems.size > HOME_LIMIT) {
+                                SeeMoreTile(becauseItems.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
+                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                            }
+                        }
                     }
-                    if (newEpisodes.size > HOME_LIMIT) {
-                        SeeMoreTile(newEpisodes.size - HOME_LIMIT, big = true, onClick = { onSeeMore(RowKind.NEW_EPISODES) },
-                            modifier = tileMod(RowKind.NEW_EPISODES, -1, seeMoreKey(RowKind.NEW_EPISODES)))
-                    }
-                }
-            }
 
-            // From your watchlist (Letterboxd via Stremboxd), only films with streams, shuffled
-            if (watchlist.isNotEmpty()) {
-                ContentRow(RowKind.WATCHLIST.title, top == RowKind.WATCHLIST, onShowcase) {
-                    watchlist.take(HOME_LIMIT).forEachIndexed { index, item ->
-                        CompactTile(
-                            item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
-                            onFocused = { onTitleFocused(watchlistRequest(item)) },
-                            modifier = tileMod(RowKind.WATCHLIST, index, watchlistKey(item)),
-                        )
+                    // New episodes of series being watched in Stremio
+                    RowKind.NEW_EPISODES -> if (newEpisodes.isNotEmpty()) {
+                        ContentRow(kind.title, top == kind, onShowcase) {
+                            newEpisodes.take(HOME_LIMIT).forEachIndexed { index, item ->
+                                BigCard(
+                                    title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
+                                    progress = null, badge = "NEW", onClick = { onNewEpisode(item) },
+                                    modifier = tileMod(kind, index, null),
+                                )
+                            }
+                            if (newEpisodes.size > HOME_LIMIT) {
+                                SeeMoreTile(newEpisodes.size - HOME_LIMIT, big = true, onClick = { onSeeMore(kind) },
+                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                            }
+                        }
                     }
-                    if (watchlist.size > HOME_LIMIT) {
-                        SeeMoreTile(watchlist.size - HOME_LIMIT, big = false, onClick = { onSeeMore(RowKind.WATCHLIST) },
-                            modifier = tileMod(RowKind.WATCHLIST, -1, seeMoreKey(RowKind.WATCHLIST)))
-                    }
-                }
-            }
 
-            // Trending this week (TMDB), only titles with streams
-            when {
-                trending.isNotEmpty() -> ContentRow(RowKind.TRENDING.title, top == RowKind.TRENDING, onShowcase, note = "Data from TMDB") {
-                    trending.take(HOME_LIMIT).forEachIndexed { index, item ->
-                        CompactTile(
-                            item.title, item.meta, item.image, null, onClick = { onTrending(item) },
-                            onFocused = { onTitleFocused(trendingRequest(item)) },
-                            modifier = tileMod(RowKind.TRENDING, index, trendingKey(item)),
-                        )
+                    // From your watchlist (Letterboxd via Stremboxd), only films with streams, shuffled
+                    RowKind.WATCHLIST -> if (watchlist.isNotEmpty()) {
+                        ContentRow(kind.title, top == kind, onShowcase) {
+                            watchlist.take(HOME_LIMIT).forEachIndexed { index, item ->
+                                CompactTile(
+                                    item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
+                                    onFocused = { onTitleFocused(watchlistRequest(item)) },
+                                    modifier = tileMod(kind, index, watchlistKey(item)),
+                                )
+                            }
+                            if (watchlist.size > HOME_LIMIT) {
+                                SeeMoreTile(watchlist.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
+                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                            }
+                        }
                     }
-                    if (trending.size > HOME_LIMIT) {
-                        SeeMoreTile(trending.size - HOME_LIMIT, big = false, onClick = { onSeeMore(RowKind.TRENDING) },
-                            modifier = tileMod(RowKind.TRENDING, -1, seeMoreKey(RowKind.TRENDING)))
+
+                    // Popular on Letterboxd this week (via Stremboxd), only films with streams
+                    RowKind.POPULAR -> if (popular.isNotEmpty()) {
+                        ContentRow(kind.title, top == kind, onShowcase) {
+                            popular.take(HOME_LIMIT).forEachIndexed { index, item ->
+                                CompactTile(
+                                    item.name, item.meta, item.image, item.poster, onClick = { onPopular(item) },
+                                    onFocused = { onTitleFocused(popularRequest(item)) },
+                                    modifier = tileMod(kind, index, popularKey(item)),
+                                )
+                            }
+                            if (popular.size > HOME_LIMIT) {
+                                SeeMoreTile(popular.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
+                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                            }
+                        }
                     }
-                }
-                !tmdbLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RowTitle("Trending this week")
-                    Hint("Add your free TMDB key to keys/api-keys.txt and run scripts/set-keys.sh.")
+
+                    // Trending this week (TMDB), rated 6.5+ and only titles with streams
+                    RowKind.TRENDING -> when {
+                        trending.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase, note = "Data from TMDB") {
+                            trending.take(HOME_LIMIT).forEachIndexed { index, item ->
+                                CompactTile(
+                                    item.title, item.meta, item.image, null, onClick = { onTrending(item) },
+                                    onFocused = { onTitleFocused(trendingRequest(item)) },
+                                    modifier = tileMod(kind, index, trendingKey(item)),
+                                )
+                            }
+                            if (trending.size > HOME_LIMIT) {
+                                SeeMoreTile(trending.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
+                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                            }
+                        }
+                        !tmdbLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RowTitle("Trending this week")
+                            Hint("Add your free TMDB key to keys/api-keys.txt and run scripts/set-keys.sh.")
+                        }
+                        else -> Unit
+                    }
                 }
             }
         }
@@ -340,6 +393,8 @@ fun HomeScreen(
     val shownKeys = buildSet {
         watchlist.take(HOME_LIMIT).forEach { add(watchlistKey(it)) }
         trending.take(HOME_LIMIT).forEach { add(trendingKey(it)) }
+        becauseItems.take(HOME_LIMIT).forEach { add(becauseKey(it)) }
+        popular.take(HOME_LIMIT).forEach { add(popularKey(it)) }
         rows.filter { sizeOf(it) > HOME_LIMIT }.forEach { add(seeMoreKey(it)) }
     }
     val backTileShown = returnTo != null && returnTo in shownKeys
@@ -355,17 +410,23 @@ fun HomeScreen(
     }
 }
 
-/** The big clock and date, top left (also shown in the wallpaper-only view). */
+/**
+ * The big clock and date, top left (also shown in the wallpaper-only view), with the weather beside the time.
+ * [dim] = night mode (softer white).
+ */
 @Composable
-fun Clock(now: LocalDateTime, modifier: Modifier = Modifier) {
+fun Clock(now: LocalDateTime, weather: Weather?, dim: Boolean, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        BasicText(
-            text = now.format(TimeFormat),
-            style = TextStyle(color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Normal, shadow = SoftShadow),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText(
+                text = now.format(TimeFormat),
+                style = TextStyle(color = if (dim) Color(0xB8FFFFFF) else Color.White, fontSize = 72.sp, fontWeight = FontWeight.Normal, shadow = SoftShadow),
+            )
+            if (weather != null) WeatherBadge(weather, dim, Modifier.padding(start = 28.dp, top = 6.dp))
+        }
         BasicText(
             text = now.format(DateFormat),
-            style = TextStyle(color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
+            style = TextStyle(color = if (dim) Color(0xA6F1F3F7) else Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
         )
     }
 }
@@ -537,6 +598,8 @@ fun CompactTile(
 
 fun watchlistKey(item: WatchlistItem) = "watchlist:${item.imdbId}"
 fun trendingKey(item: TrendingItem) = "trending:${item.mediaType}:${item.tmdbId}"
+fun becauseKey(item: TrendingItem) = "because:${item.mediaType}:${item.tmdbId}"
+fun popularKey(item: WatchlistItem) = "popular:${item.imdbId}"
 
 // A dark glass panel behind the app shelf.
 private val ShelfGlass = Color(0xC7080A10)

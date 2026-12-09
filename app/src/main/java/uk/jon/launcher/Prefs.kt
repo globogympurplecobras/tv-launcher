@@ -57,6 +57,38 @@ object Prefs {
         prefs(context).edit().putString("wp_order_$phase", ids.joinToString(",")).apply()
     }
 
+    /** Night mode: automatic (from dusk until dawn), always on, or off. */
+    fun nightMode(context: Context): NightMode =
+        runCatching { NightMode.valueOf(prefs(context).getString("night_mode", null) ?: "AUTO") }.getOrDefault(NightMode.AUTO)
+
+    fun setNightMode(context: Context, mode: NightMode) {
+        prefs(context).edit().putString("night_mode", mode.name).apply()
+    }
+
+    /** The home screen rows in the order chosen in Settings (any new kinds go in their default place). */
+    fun rowOrder(context: Context): List<RowKind> {
+        val saved = prefs(context).getString("row_order", null)?.split(",")
+            ?.mapNotNull { name -> RowKind.entries.firstOrNull { it.name == name } }?.distinct()
+            ?: return RowKind.entries.toList()
+        val order = saved.toMutableList()
+        RowKind.entries.forEachIndexed { i, kind -> if (kind !in order) order.add(minOf(i, order.size), kind) }
+        return order
+    }
+
+    fun setRowOrder(context: Context, order: List<RowKind>) {
+        prefs(context).edit().putString("row_order", order.joinToString(",") { it.name }).apply()
+    }
+
+    /** Rows switched off in Settings. New episodes starts off (Jon, 9 Dec). */
+    fun rowsOff(context: Context): Set<RowKind> {
+        val saved = prefs(context).getString("rows_off", null) ?: return setOf(RowKind.NEW_EPISODES)
+        return saved.split(",").mapNotNull { name -> RowKind.entries.firstOrNull { it.name == name } }.toSet()
+    }
+
+    fun setRowsOff(context: Context, off: Set<RowKind>) {
+        prefs(context).edit().putString("rows_off", off.joinToString(",") { it.name }).apply()
+    }
+
     /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */
     fun dockApps(context: Context): List<String> {
         val saved = prefs(context).getString(DOCK_APPS, null)?.split(",")?.map { it.trim() }
@@ -72,4 +104,10 @@ object Prefs {
         prefs(context).edit().putString(DOCK_APPS, current.joinToString(",")).apply()
         return current
     }
+}
+
+enum class NightMode(val label: String) {
+    AUTO("Automatic – from dusk until dawn"),
+    ON("Always on"),
+    OFF("Off"),
 }

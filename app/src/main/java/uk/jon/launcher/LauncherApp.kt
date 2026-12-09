@@ -83,6 +83,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var showcase by remember { mutableStateOf(false) }
     // The "See more" page being shown, or null.
     var moreRow by remember { mutableStateOf<RowKind?>(null) }
+    // The launcher's own settings page (Settings in the app shelf).
+    var showSettings by remember { mutableStateOf(false) }
+    var nightMode by remember { mutableStateOf(Prefs.nightMode(context)) }
+    var rowOrder by remember { mutableStateOf(Prefs.rowOrder(context)) }
+    var rowsOff by remember { mutableStateOf(Prefs.rowsOff(context)) }
+    var weather by remember { mutableStateOf(WeatherService.cached(context)) }
     val version = remember { AppRepository.versionName(context) }
     // Whether focus is on the dock (it then opens out into the app shelf).
     var dockFocused by remember { mutableStateOf(false) }
@@ -98,6 +104,8 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var trending by remember { mutableStateOf(Tmdb.cachedShown(context)) }
     var watchlistPool by remember { mutableStateOf(Watchlist.cached(context)) }
     var newEpisodes by remember { mutableStateOf(NewEpisodes.load(context, network = false)) }
+    var because by remember { mutableStateOf(BecauseYouWatched.cached(context)) }
+    var popular by remember { mutableStateOf(LetterboxdPopular.cached(context)) }
     // The watchlist is shown in a random order, reshuffled every 3 hours and when the launcher is
     // reopened after an hour or more away.
     var shuffleSeed by remember { mutableIntStateOf(0) }
@@ -110,7 +118,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
     }
     // Nothing open on top of the home screen (no details page, grid, picker or wallpaper view).
-    fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null
+    fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null && !showSettings
 
     // From the rows, jump to the dock; from the dock, back to the top row.
     fun toggleDock() {
@@ -128,6 +136,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         returnTo = null
         showcase = false
         moreRow = null
+        showSettings = false
         if (again) toggleDock() else focusTick++
     }
 
@@ -146,6 +155,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
             }
             swapSlot != null -> swapSlot = null
             showAllApps -> showAllApps = false
+            showSettings -> showSettings = false
             !isHome && dockFocused -> onExit()
             else -> toggleDock()
         }
@@ -165,6 +175,15 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
             ?.let { continueItems = it }
         withContext(Dispatchers.IO) { runCatching { NewEpisodes.load(context, network = true) }.getOrNull() }
             ?.let { newEpisodes = it }
+        // Because you watched …: worked out again when something new has been finished (or daily).
+        withContext(Dispatchers.IO) { runCatching { BecauseYouWatched.refreshIfNeeded(context) }.getOrNull() }
+            ?.let { because = it.takeIf { row -> row.items.isNotEmpty() } }
+    }
+    // Weather: every 30 minutes (the saved reading shows straight away).
+    LaunchedEffect(keyTick, now.hour, now.minute / 30) {
+        withContext(Dispatchers.IO) { runCatching { WeatherService.refreshIfStale(context) }.getOrNull() }
+            ?.let { weather = it }
+        if (weather != null && System.currentTimeMillis() - (weather?.fetchedAt ?: 0L) > 3L * 60 * 60 * 1000) weather = null
     }
     // Watchlist and Trending: refreshed at most every 6 hours (checked hourly), then filtered to titles
     // that have streams in Jon's Stremio add-ons. One after the other, as they share the streams check.
@@ -176,6 +195,8 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
             val candidates = fresh ?: Tmdb.cached(context).takeIf { Tmdb.cachedShown(context).isEmpty() }
             candidates?.takeIf { it.isNotEmpty() }?.let { list -> runCatching { Tmdb.streamable(context, list) }.getOrNull() }
         }?.let { trending = it }
+        withContext(Dispatchers.IO) { runCatching { LetterboxdPopular.refreshIfStale(context) }.getOrNull() }
+            ?.let { popular = it }
     }
 
     LaunchedEffect(resumeTick, now.hour / 3) {
@@ -244,6 +265,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     }
 
     val scrim by animateFloatAsState(if (showcase) 0f else 1f, tween(600), label = "scrim")
+    val night = nightActive(nightMode, phase)
+    val nightAmount by animateFloatAsState(if (night) 1f else 0f, tween(1500), label = "night")
+    // Rows switched off in Settings aren't shown; the rest keep the chosen order.
+    val shownRows = rowOrder.filter { it !in rowsOff }
 
     fun openDetail(req: DetailRequest) {
         returnTo = req.key
@@ -262,12 +287,15 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
             val photo = bg.photo
             if (photo != null) PhotoWallpaper(photo, scrim = scrim) else LandscapeWallpaper(bg.phase, scrim = scrim)
         }
+        NightOverlay(nightAmount)
         val slot = swapSlot
         val shownDetail = detail
         val more = moreRow
         if (showcase) {
             Showcase(
                 now = now,
+                weather = weather,
+                night = night,
                 credit = background.credit,
                 hasPhotos = background.photo != null,
                 onStep = { changePhoto(it) },
@@ -278,6 +306,26 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
             )
         } else if (shownDetail != null) {
             DetailScreen(shownDetail)
+        } else if (showSettings) {
+            SettingsScreen(
+                nightMode = nightMode,
+                rowOrder = rowOrder,
+                rowsOff = rowsOff,
+                version = version,
+                onAndroidSettings = { AppRepository.openSettings(context) },
+                onNightMode = {
+                    nightMode = it
+                    Prefs.setNightMode(context, it)
+                },
+                onRowOrder = {
+                    rowOrder = it
+                    Prefs.setRowOrder(context, it)
+                },
+                onRowsOff = {
+                    rowsOff = it
+                    Prefs.setRowsOff(context, it)
+                },
+            )
         } else if (more != null) homeState.SaveableStateProvider("more:${more.name}") {
             val items = when (more) {
                 RowKind.CONTINUE -> continueItems.map { item ->
@@ -298,10 +346,23 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                     GridItem(req.key, item.title, item.meta, item.image, null, big = false,
                         onClick = { openDetail(req) }, onFocused = { prefetch(req) })
                 }
+                RowKind.BECAUSE -> {
+                    val row = because
+                    row?.items?.map { item ->
+                        val req = becauseRequest(item, row)
+                        GridItem(req.key, item.title, item.meta, item.image, null, big = false,
+                            onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                    } ?: emptyList()
+                }
+                RowKind.POPULAR -> popular.map { item ->
+                    val req = popularRequest(item)
+                    GridItem(req.key, item.name, item.meta, item.image, item.poster, big = false,
+                        onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                }
             }
             MoreScreen(
-                title = more.title,
-                note = if (more == RowKind.TRENDING) "Data from TMDB" else null,
+                title = if (more == RowKind.BECAUSE) because?.title ?: more.title else more.title,
+                note = if (more == RowKind.TRENDING || more == RowKind.BECAUSE) "Data from TMDB" else null,
                 items = items,
                 returnTo = returnTo,
             )
@@ -332,6 +393,11 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 newEpisodes = newEpisodes,
                 trending = trending,
                 watchlist = watchlist,
+                because = because,
+                popular = popular,
+                rowOrder = shownRows,
+                weather = weather,
+                night = night,
                 stremioLinked = stremioLinked,
                 tmdbLinked = tmdbLinked,
                 version = version,
@@ -346,6 +412,8 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 onNewEpisode = { Stremio.openEpisode(context, it) },
                 onTrending = { openDetail(trendingRequest(it)) },
                 onWatchlist = { openDetail(watchlistRequest(it)) },
+                onBecause = { item -> because?.let { openDetail(becauseRequest(item, it)) } },
+                onPopular = { openDetail(popularRequest(it)) },
                 // Resting on a tile for a moment starts loading its details page in the background.
                 onTitleFocused = { prefetch(it) },
                 onSeeMore = { kind ->
@@ -356,7 +424,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                     showcase = true
                 },
                 onAllApps = { showAllApps = true },
-                onSettings = { AppRepository.openSettings(context) },
+                onSettings = { showSettings = true },
                 onSwapDockSlot = { swapSlot = it },
             )
         }
@@ -450,7 +518,7 @@ private fun AppTile(app: AppEntry, onClick: () -> Unit, modifier: Modifier = Mod
  * go back to the home screen. A small hint shows for a few seconds.
  */
 @Composable
-private fun Showcase(now: LocalDateTime, credit: String?, hasPhotos: Boolean, onStep: (Int) -> Unit, onExit: () -> Unit) {
+private fun Showcase(now: LocalDateTime, weather: Weather?, night: Boolean, credit: String?, hasPhotos: Boolean, onStep: (Int) -> Unit, onExit: () -> Unit) {
     val focus = remember { FocusRequester() }
     var hintShown by remember { mutableStateOf(true) }
     val hintAlpha by animateFloatAsState(if (hintShown) 1f else 0f, tween(800), label = "hint")
@@ -490,7 +558,7 @@ private fun Showcase(now: LocalDateTime, credit: String?, hasPhotos: Boolean, on
             .focusable()
             .padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp),
     ) {
-        Clock(now, Modifier.align(Alignment.TopStart))
+        Clock(now, weather, night, Modifier.align(Alignment.TopStart))
         if (hasPhotos) {
             BasicText(
                 text = "◀ ▶  Change photo     ▼  Back to home",

@@ -22,7 +22,13 @@ data class TrendingItem(
 object Tmdb {
     private const val STALE_MS = 6L * 60 * 60 * 1000
     private const val MAX_ITEMS = 30   // the row shows 12; "See more" shows the rest
-    private const val MAX_CANDIDATES = 40   // two pages of trending, so 12 with streams can usually be found
+    private const val MAX_CANDIDATES = 40   // after the rating filter, so 12 with streams can usually be found
+    private const val PAGES = 3              // trending pages read (20 titles each) before the rating filter
+
+    // TMDB trending measures buzz, not quality: titles rated below this, or with too few votes to
+    // tell, are left out (0.1.15).
+    const val MIN_RATING = 6.5
+    const val MIN_VOTES = 30
 
     private fun cacheFile(context: Context) = File(context.filesDir, "tmdb-trending.json")
     private fun shownFile(context: Context) = File(context.filesDir, "tmdb-shown.json")
@@ -63,19 +69,22 @@ object Tmdb {
     fun refreshIfStale(context: Context): List<TrendingItem>? {
         val key = Prefs.tmdbKey(context) ?: return null
         val file = cacheFile(context)
-        val fetchedAt = runCatching { JSONObject(file.readText()).optLong("fetchedAt", 0L) }.getOrDefault(0L)
-        if (System.currentTimeMillis() - fetchedAt < STALE_MS) return null
+        val saved = runCatching { JSONObject(file.readText()) }.getOrNull()
+        val fetchedAt = saved?.optLong("fetchedAt", 0L) ?: 0L
+        // A list saved by an older version (fewer pages) is fetched again straight away.
+        val pages = saved?.optInt("pages", 2) ?: 0
+        if (System.currentTimeMillis() - fetchedAt < STALE_MS && pages >= PAGES) return null
 
         val results = JSONObject(Net.get("https://api.themoviedb.org/3/trending/all/week?api_key=$key&language=en-GB"))
             .getJSONArray("results")
-        // Second page too, so there's enough left after removing titles without streams.
-        runCatching {
-            val more = JSONObject(Net.get("https://api.themoviedb.org/3/trending/all/week?api_key=$key&language=en-GB&page=2"))
+        // More pages too, so there's enough left after the rating filter and the streams check.
+        for (page in 2..PAGES) runCatching {
+            val more = JSONObject(Net.get("https://api.themoviedb.org/3/trending/all/week?api_key=$key&language=en-GB&page=$page"))
                 .getJSONArray("results")
             for (i in 0 until more.length()) results.put(more.get(i))
         }
         val tmp = File(context.filesDir, "tmdb-trending.json.tmp")
-        tmp.writeText(JSONObject().put("fetchedAt", System.currentTimeMillis()).put("results", results).toString())
+        tmp.writeText(JSONObject().put("fetchedAt", System.currentTimeMillis()).put("pages", PAGES).put("results", results).toString())
         tmp.renameTo(file)
         return parse(results)
     }
@@ -90,12 +99,19 @@ object Tmdb {
         }
     }
 
-    private fun parse(results: JSONArray): List<TrendingItem> {
+    private fun parse(results: JSONArray): List<TrendingItem> = parseResults(results)
+
+    /**
+     * Films and series from a TMDB list (trending, recommendations…) that have a backdrop and pass
+     * the rating filter. [defaultType] is used when a result doesn't say whether it's a film or series.
+     */
+    fun parseResults(results: JSONArray, defaultType: String? = null, max: Int = MAX_CANDIDATES): List<TrendingItem> {
         val items = mutableListOf<TrendingItem>()
         for (i in 0 until results.length()) {
             val o = results.optJSONObject(i) ?: continue
-            val type = o.optString("media_type")
+            val type = o.optString("media_type").takeIf { it.isNotBlank() && it != "null" } ?: defaultType ?: continue
             if (type != "movie" && type != "tv") continue
+            if (o.optDouble("vote_average", 0.0) < MIN_RATING || o.optInt("vote_count", 0) < MIN_VOTES) continue
             val backdrop = o.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" } ?: continue
             val title = (if (type == "movie") o.optString("title") else o.optString("name"))
                 .takeIf { it.isNotBlank() } ?: continue
@@ -109,12 +125,11 @@ object Tmdb {
                 meta = if (year != null) "$kind · $year" else kind,
                 image = "https://image.tmdb.org/t/p/w300$backdrop",
             )
-            if (items.size >= MAX_CANDIDATES) break
+            if (items.size >= max) break
         }
         return items
     }
 
-    /** Looks up the IMDb id Stremio needs. Blocking: call off the main thread. */
     /** Looks up the IMDb id Stremio needs (saved on the device once found). Blocking: call off the main thread. */
     fun imdbId(context: Context, item: TrendingItem): String? {
         val mapKey = "${item.mediaType}:${item.tmdbId}"

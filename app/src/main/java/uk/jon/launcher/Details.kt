@@ -24,6 +24,12 @@ fun watchlistRequest(item: WatchlistItem) =
 fun trendingRequest(item: TrendingItem) =
     DetailRequest(item.mediaType, item.tmdbId, null, item.title, item.image, "Trending this week", trendingKey(item))
 
+fun becauseRequest(item: TrendingItem, row: BecauseRow) =
+    DetailRequest(item.mediaType, item.tmdbId, null, item.title, item.image, row.title, becauseKey(item))
+
+fun popularRequest(item: WatchlistItem) =
+    DetailRequest("movie", null, item.imdbId, item.name, item.image, "Popular on Letterboxd", popularKey(item))
+
 data class CastMember(val name: String, val role: String, val photo: String?)
 
 data class TitleDetails(

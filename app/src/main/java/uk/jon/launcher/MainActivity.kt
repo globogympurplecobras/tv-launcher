@@ -74,7 +74,10 @@ class MainActivity : ComponentActivity() {
             changed = true
         }
         intent.getStringExtra(EXTRA_TMDB_KEY)?.takeIf { it.isNotBlank() }?.let {
-            if (it != Prefs.tmdbKey(this)) Tmdb.invalidate(this)
+            if (it != Prefs.tmdbKey(this)) {
+                Tmdb.invalidate(this)
+                BecauseYouWatched.invalidate(this)
+            }
             Prefs.setTmdbKey(this, it)
             changed = true
         }
@@ -83,6 +86,8 @@ class MainActivity : ComponentActivity() {
                 // A different account (or a fresh sign-in): read its add-ons and watchlist again.
                 StremioAddons.invalidate(this)
                 Watchlist.invalidate(this)
+                LetterboxdPopular.invalidate(this)
+                BecauseYouWatched.invalidate(this)
                 Streams.clear(this)
             }
             Prefs.setStremioKey(this, it)
