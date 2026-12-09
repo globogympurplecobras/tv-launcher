@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
@@ -63,7 +64,7 @@ import java.time.LocalDateTime
 private data class Background(val phase: Phase, val photoId: String?, val photo: ImageBitmap?, val credit: String?)
 
 @Composable
-fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, onExit: () -> Unit) {
+fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int, isHome: Boolean, onExit: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Keeps the home screen's scroll positions while a details page or All apps is open.
@@ -83,6 +84,14 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
     // The "See more" page being shown, or null.
     var moreRow by remember { mutableStateOf<RowKind?>(null) }
     val version = remember { AppRepository.versionName(context) }
+    // Whether focus is on the dock (it then opens out into the app shelf).
+    var dockFocused by remember { mutableStateOf(false) }
+    // Bumped to put focus back where the home screen normally starts.
+    var focusTick by remember { mutableIntStateOf(0) }
+    // Bumped to jump between the rows and the dock (Home again, or Back on the home screen).
+    var jumpTick by remember { mutableIntStateOf(0) }
+    var jumpToDock by remember { mutableStateOf(true) }
+    val latestHomeAgain by rememberUpdatedState(homeAgain)
 
     // Rows start from what's saved on the device, so they appear instantly (and offline).
     var continueItems by remember { mutableStateOf(Stremio.cached(context)) }
@@ -100,17 +109,30 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
     LaunchedEffect(resumeTick) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
     }
-    // Pressing Home always brings you back to the main screen.
+    // Nothing open on top of the home screen (no details page, grid, picker or wallpaper view).
+    fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null
+
+    // From the rows, jump to the dock; from the dock, back to the top row.
+    fun toggleDock() {
+        jumpToDock = !dockFocused
+        jumpTick++
+    }
+
+    // Pressing Home always brings you back to the main screen. Pressing it again while already
+    // there jumps between the rows and the dock.
     LaunchedEffect(homeTick) {
+        val again = homeTick > 0 && latestHomeAgain && plainHome()
         showAllApps = false
         swapSlot = null
         detail = null
         returnTo = null
         showcase = false
         moreRow = null
+        if (again) toggleDock() else focusTick++
     }
 
-    // Back closes "All apps". On the home screen it does nothing (unless opened as a normal app for testing).
+    // Back closes whatever is open. On the home screen it jumps between the rows and the dock
+    // (opened as a normal app for testing, Back on the dock closes the launcher).
     BackHandler {
         when {
             showcase -> {
@@ -124,7 +146,8 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
             }
             swapSlot != null -> swapSlot = null
             showAllApps -> showAllApps = false
-            !isHome -> onExit()
+            !isHome && dockFocused -> onExit()
+            else -> toggleDock()
         }
     }
 
@@ -313,7 +336,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
                 tmdbLinked = tmdbLinked,
                 version = version,
                 credit = background.credit,
-                focusKey = homeTick,
+                focusKey = focusTick,
+                jumpTick = jumpTick,
+                jumpToDock = jumpToDock,
+                onDockFocusChanged = { dockFocused = it },
                 returnTo = returnTo,
                 onLaunch = { AppRepository.launch(context, it) },
                 onContinue = { Stremio.open(context, it) },

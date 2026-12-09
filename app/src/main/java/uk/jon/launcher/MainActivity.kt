@@ -21,6 +21,13 @@ class MainActivity : ComponentActivity() {
     // True when Android opened us as the home screen; false when opened from the apps list for testing.
     private val isHome = mutableStateOf(false)
 
+    // True when the last Home press came while the launcher was already on screen ("Home again"),
+    // false when it brought the launcher back from another app.
+    private val homeAgain = mutableStateOf(false)
+
+    // On screen (resumed, or only briefly paused), as opposed to hidden behind another app.
+    private var inFront = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isHome.value = intent?.hasCategory(Intent.CATEGORY_HOME) == true
@@ -29,6 +36,7 @@ class MainActivity : ComponentActivity() {
             LauncherApp(
                 resumeTick = resumeTick.intValue,
                 homeTick = homeTick.intValue,
+                homeAgain = homeAgain.value,
                 keyTick = keyTick.intValue,
                 isHome = isHome.value,
                 onExit = { finish() },
@@ -38,7 +46,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = true
         resumeTick.intValue += 1
+    }
+
+    override fun onStop() {
+        super.onStop()
+        inFront = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -47,6 +61,7 @@ class MainActivity : ComponentActivity() {
         saveKeys(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             isHome.value = true
+            homeAgain.value = inFront
             homeTick.intValue += 1
         }
     }

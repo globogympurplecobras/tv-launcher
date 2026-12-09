@@ -1,6 +1,18 @@
 package uk.jon.launcher
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
@@ -84,6 +96,9 @@ fun HomeScreen(
     version: String,
     credit: String?,
     focusKey: Int,
+    jumpTick: Int,
+    jumpToDock: Boolean,
+    onDockFocusChanged: (Boolean) -> Unit,
     returnTo: String?,
     onLaunch: (String) -> Unit,
     onContinue: (ContinueItem) -> Unit,
@@ -106,6 +121,16 @@ fun HomeScreen(
     val topFirst = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
     val backTile = remember { FocusRequester() }
+    // The dock opens out into a bigger app shelf while it has focus, and the rows fade behind it.
+    var dockFocused by remember { mutableStateOf(false) }
+    var rowsFocused by remember { mutableStateOf(false) }
+    val rowsScroll = rememberScrollState()
+    val rowsAlpha by animateFloatAsState(if (dockFocused) 0.35f else 1f, tween(250), label = "rowsAlpha")
+    // "Home or Back for apps" shows once you're down the rows, where the dock is furthest away.
+    val hintAlpha by animateFloatAsState(
+        if (rowsFocused && rowsScroll.value > 40) 1f else 0f, tween(400), label = "appsHint",
+    )
+    DisposableEffect(Unit) { onDispose { onDockFocusChanged(false) } }
 
     fun sizeOf(kind: RowKind) = when (kind) {
         RowKind.CONTINUE -> continueItems.size
@@ -132,7 +157,9 @@ fun HomeScreen(
             modifier = Modifier
                 .padding(top = ContinueTop, bottom = DockReserve)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .graphicsLayer { alpha = rowsAlpha }
+                .onFocusChanged { rowsFocused = it.hasFocus }
+                .verticalScroll(rowsScroll),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // Continue watching (Stremio)
@@ -213,43 +240,99 @@ fun HomeScreen(
             }
         }
 
-        // App dock
-        Row(
-            modifier = Modifier.align(Alignment.BottomStart).upOpens(top == null, onShowcase),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            favourites.forEachIndexed { index, (slot, app) ->
-                Pill(
-                    text = app?.label ?: "+ Add app",
-                    onClick = { if (app != null) onLaunch(app.packageName) else onSwapDockSlot(slot) },
-                    onLongClick = { onSwapDockSlot(slot) },
-                    modifier = if (index == 0) Modifier.focusRequester(firstDock) else Modifier,
+        // App dock. While it has focus it opens out into the app shelf: bigger tiles on a glass panel.
+        if (!dockFocused) {
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (credit != null) {
+                    BasicText(
+                        text = credit,
+                        style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 12.sp, shadow = SoftShadow),
+                    )
+                }
+                BasicText(
+                    text = version,
+                    style = TextStyle(color = Color(0x99FFFFFF), fontSize = 10.sp),
                 )
             }
-            Pill(
-                text = "All apps",
-                onClick = onAllApps,
-                modifier = if (favourites.isEmpty()) Modifier.focusRequester(firstDock) else Modifier,
-            )
-            Pill(text = "Settings", onClick = onSettings)
         }
 
+        AppsHint(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 62.dp)
+                .graphicsLayer { alpha = hintAlpha }
+        )
+
         Column(
-            modifier = Modifier.align(Alignment.BottomEnd),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (credit != null) {
-                BasicText(
-                    text = credit,
-                    style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 12.sp, shadow = SoftShadow),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .then(
+                    if (dockFocused) Modifier
+                        .offset(x = (-12).dp, y = 14.dp)
+                        .background(ShelfGlass, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                    else Modifier
                 )
+                .onFocusChanged {
+                    if (it.hasFocus != dockFocused) {
+                        dockFocused = it.hasFocus
+                        onDockFocusChanged(it.hasFocus)
+                    }
+                }
+                .upOpens(top == null, onShowcase),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (dockFocused) {
+                Row(
+                    modifier = Modifier.width(ShelfWidth).padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicText("Apps", style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
+                    if (top != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            KeyChip("BACK")
+                            BasicText("back to the top row", style = TextStyle(color = CardText, fontSize = 13.sp))
+                        }
+                    }
+                }
             }
-            BasicText(
-                text = version,
-                style = TextStyle(color = Color(0x99FFFFFF), fontSize = 10.sp),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(if (dockFocused) 12.dp else 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                favourites.forEachIndexed { index, (slot, app) ->
+                    DockItem(
+                        expanded = dockFocused,
+                        label = app?.label ?: "+ Add app",
+                        app = app,
+                        glyph = if (app == null) DockGlyph.ADD else null,
+                        onClick = { if (app != null) onLaunch(app.packageName) else onSwapDockSlot(slot) },
+                        onLongClick = { onSwapDockSlot(slot) },
+                        modifier = if (index == 0) Modifier.focusRequester(firstDock) else Modifier,
+                    )
+                }
+                DockItem(
+                    expanded = dockFocused,
+                    label = "All apps",
+                    app = null,
+                    glyph = DockGlyph.ALL_APPS,
+                    onClick = onAllApps,
+                    modifier = if (favourites.isEmpty()) Modifier.focusRequester(firstDock) else Modifier,
+                )
+                DockItem(expanded = dockFocused, label = "Settings", app = null, glyph = DockGlyph.SETTINGS, onClick = onSettings)
+            }
+        }
+    }
+
+    // Home again, or Back on the home screen: jump to the dock, or from the dock back to the top row.
+    LaunchedEffect(jumpTick) {
+        if (jumpTick > 0) runCatching {
+            if (jumpToDock || top == null) firstDock.requestFocus() else topFirst.requestFocus()
         }
     }
 
@@ -456,3 +539,118 @@ fun CompactTile(
 
 fun watchlistKey(item: WatchlistItem) = "watchlist:${item.imdbId}"
 fun trendingKey(item: TrendingItem) = "trending:${item.mediaType}:${item.tmdbId}"
+
+// A dark glass panel behind the app shelf.
+private val ShelfGlass = Color(0xC7080A10)
+// Six shelf tiles of 124dp with 12dp gaps.
+private val ShelfTileWidth = 124.dp
+private val ShelfTileHeight = 70.dp
+private val ShelfWidth = 804.dp
+
+private enum class DockGlyph { ADD, ALL_APPS, SETTINGS }
+
+/**
+ * One dock item. Collapsed it's a pill with the app's name; in the opened-out shelf it's a bigger tile
+ * with the app's TV banner (or its icon and name). The same item is reused either way, so focus stays put.
+ */
+@Composable
+private fun DockItem(
+    expanded: Boolean,
+    label: String,
+    app: AppEntry?,
+    glyph: DockGlyph?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
+    FocusSurface(
+        onClick = onClick,
+        shape = if (expanded) RoundedCornerShape(12.dp) else RoundedCornerShape(50),
+        modifier = modifier.then(if (expanded) Modifier.size(ShelfTileWidth, ShelfTileHeight) else Modifier),
+        background = if (expanded) Color(0x26FFFFFF) else Glass,
+        onLongClick = onLongClick,
+    ) {
+        val banner = app?.banner
+        when {
+            !expanded -> BasicText(
+                text = label,
+                modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp),
+                style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            )
+            banner != null -> Image(
+                bitmap = banner,
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            else -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(6.dp),
+            ) {
+                val icon = app?.icon
+                if (icon != null) {
+                    Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(28.dp))
+                } else if (glyph != null) {
+                    GlyphIcon(glyph)
+                }
+                BasicText(
+                    text = label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                )
+            }
+        }
+    }
+}
+
+/** Small drawn icons for the shelf tiles that aren't apps. */
+@Composable
+private fun GlyphIcon(glyph: DockGlyph) {
+    when (glyph) {
+        DockGlyph.ALL_APPS -> Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(2) { Box(Modifier.size(10.dp).background(Color.White, RoundedCornerShape(3.dp))) }
+                }
+            }
+        }
+        DockGlyph.SETTINGS -> Box(
+            Modifier.size(22.dp).border(3.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(6.dp).background(Color.White, CircleShape))
+        }
+        DockGlyph.ADD -> BasicText("+", style = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
+    }
+}
+
+/** A remote button name in an outlined pill, e.g. HOME or BACK. */
+@Composable
+private fun KeyChip(text: String) {
+    BasicText(
+        text = text,
+        modifier = Modifier
+            .border(1.dp, Color(0xB3FFFFFF), RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        style = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+    )
+}
+
+/** "HOME or BACK for apps", shown above the dock once you're down the rows. */
+@Composable
+private fun AppsHint(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .background(Glass, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        KeyChip("HOME")
+        BasicText("or", style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium))
+        KeyChip("BACK")
+        BasicText("for apps", style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium))
+    }
+}
