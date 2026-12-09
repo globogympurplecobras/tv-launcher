@@ -123,13 +123,11 @@ fun HomeScreen(
     val backTile = remember { FocusRequester() }
     // The dock opens out into a bigger app shelf while it has focus, and the rows fade behind it.
     var dockFocused by remember { mutableStateOf(false) }
-    var rowsFocused by remember { mutableStateOf(false) }
     val rowsScroll = rememberScrollState()
     val rowsAlpha by animateFloatAsState(if (dockFocused) 0.35f else 1f, tween(250), label = "rowsAlpha")
-    // "Home or Back for apps" shows once you're down the rows, where the dock is furthest away.
-    val hintAlpha by animateFloatAsState(
-        if (rowsFocused && rowsScroll.value > 40) 1f else 0f, tween(400), label = "appsHint",
-    )
+    // The collapsed dock is invisible (but still there, so Down from the bottom row reaches it and opens
+    // the shelf); the "HOME or BACK for apps" line sits in its place.
+    val dockAlpha by animateFloatAsState(if (dockFocused) 1f else 0f, tween(200), label = "dockAlpha")
     DisposableEffect(Unit) { onDispose { onDockFocusChanged(false) } }
 
     fun sizeOf(kind: RowKind) = when (kind) {
@@ -158,7 +156,6 @@ fun HomeScreen(
                 .padding(top = ContinueTop, bottom = DockReserve)
                 .fillMaxSize()
                 .graphicsLayer { alpha = rowsAlpha }
-                .onFocusChanged { rowsFocused = it.hasFocus }
                 .verticalScroll(rowsScroll),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -262,14 +259,15 @@ fun HomeScreen(
 
         AppsHint(
             Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 62.dp)
-                .graphicsLayer { alpha = hintAlpha }
+                .align(Alignment.BottomStart)
+                .padding(bottom = 6.dp)
+                .graphicsLayer { alpha = 1f - dockAlpha }
         )
 
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .graphicsLayer { alpha = dockAlpha }
                 .then(
                     if (dockFocused) Modifier
                         .offset(x = (-12).dp, y = 14.dp)
@@ -638,7 +636,7 @@ private fun KeyChip(text: String) {
     )
 }
 
-/** "HOME or BACK for apps", shown above the dock once you're down the rows. */
+/** "HOME or BACK for apps", shown where the dock sits while it's closed. */
 @Composable
 private fun AppsHint(modifier: Modifier = Modifier) {
     Row(
