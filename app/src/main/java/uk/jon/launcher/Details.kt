@@ -33,6 +33,9 @@ fun searchRequest(item: TrendingItem) =
 fun popularRequest(item: WatchlistItem) =
     DetailRequest("movie", null, item.imdbId, item.name, item.image, "Popular on Letterboxd", popularKey(item))
 
+fun listRequest(list: LetterboxdList, item: WatchlistItem) =
+    DetailRequest("movie", null, item.imdbId, item.name, item.image, list.name, listKey(list, item))
+
 data class CastMember(val name: String, val role: String, val photo: String?)
 
 data class TitleDetails(

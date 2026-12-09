@@ -73,28 +73,45 @@ object Prefs {
         prefs(context).edit().putString("night_mode", mode.name).apply()
     }
 
-    /** The home screen rows in the order chosen in Settings (any new kinds go in their default place). */
-    fun rowOrder(context: Context): List<RowKind> {
+    /**
+     * The home screen rows in the order chosen in Settings. Fixed rows missing from the saved order go in
+     * their default place; Letterboxd lists ([listIds], from Stremboxd) not placed yet go after the last
+     * list row, or after "Popular on Letterboxd". Saved lists that aren't switched on any more are skipped.
+     */
+    fun rowOrder(context: Context, listIds: List<String>): List<HomeRow> {
         val saved = prefs(context).getString("row_order", null)?.split(",")
-            ?.mapNotNull { name -> RowKind.entries.firstOrNull { it.name == name } }?.distinct()
-            ?: return RowKind.entries.toList()
-        val order = saved.toMutableList()
-        RowKind.entries.forEachIndexed { i, kind -> if (kind !in order) order.add(minOf(i, order.size), kind) }
+            ?.mapNotNull { HomeRow.parse(it) }?.distinct() ?: emptyList()
+        val order = saved.filter { it.kind != RowKind.LIST || it.listId in listIds }.toMutableList()
+        FixedRows.forEachIndexed { i, kind ->
+            val row = HomeRow(kind)
+            if (row !in order) order.add(minOf(i, order.size), row)
+        }
+        for (id in listIds) {
+            val row = HomeRow(RowKind.LIST, id)
+            if (row in order) continue
+            val lastList = order.indexOfLast { it.kind == RowKind.LIST }
+            val after = if (lastList >= 0) lastList else order.indexOfFirst { it.kind == RowKind.POPULAR }
+            order.add(if (after >= 0) after + 1 else order.size, row)
+        }
         return order
     }
 
-    fun setRowOrder(context: Context, order: List<RowKind>) {
-        prefs(context).edit().putString("row_order", order.joinToString(",") { it.name }).apply()
+    /** Saves the order. Lists not shown right now (switched off in Stremboxd) keep their saved place at the end. */
+    fun setRowOrder(context: Context, order: List<HomeRow>) {
+        val keys = order.map { it.key }
+        val kept = prefs(context).getString("row_order", null)?.split(",")
+            ?.filter { it.startsWith("LIST:") && it !in keys } ?: emptyList()
+        prefs(context).edit().putString("row_order", (keys + kept).joinToString(",")).apply()
     }
 
-    /** Rows switched off in Settings. New episodes starts off (Jon, 9 Dec). */
-    fun rowsOff(context: Context): Set<RowKind> {
-        val saved = prefs(context).getString("rows_off", null) ?: return setOf(RowKind.NEW_EPISODES)
-        return saved.split(",").mapNotNull { name -> RowKind.entries.firstOrNull { it.name == name } }.toSet()
+    /** Rows switched off in Settings (row keys, see [HomeRow.key]). New episodes starts off (Jon, 9 Dec). */
+    fun rowsOff(context: Context): Set<String> {
+        val saved = prefs(context).getString("rows_off", null) ?: return setOf(RowKind.NEW_EPISODES.name)
+        return saved.split(",").filter { it.isNotBlank() }.toSet()
     }
 
-    fun setRowsOff(context: Context, off: Set<RowKind>) {
-        prefs(context).edit().putString("rows_off", off.joinToString(",") { it.name }).apply()
+    fun setRowsOff(context: Context, off: Set<String>) {
+        prefs(context).edit().putString("rows_off", off.joinToString(",")).apply()
     }
 
     /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */

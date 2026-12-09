@@ -85,6 +85,21 @@ enum class RowKind(val title: String) {
     WATCHLIST("From your watchlist"),
     POPULAR("Popular on Letterboxd"),
     TRENDING("Trending this week"),
+    LIST("Letterboxd list"),
+}
+
+/** The fixed rows (Letterboxd lists come and go with what's switched on in Stremboxd). */
+val FixedRows = RowKind.entries.filter { it != RowKind.LIST }
+
+/** A home screen row: one of the fixed kinds, or one Letterboxd list (kind LIST + its Stremboxd catalog id). */
+data class HomeRow(val kind: RowKind, val listId: String? = null) {
+    val key: String get() = if (listId == null) kind.name else "LIST:$listId"
+
+    companion object {
+        fun parse(key: String): HomeRow? =
+            if (key.startsWith("LIST:")) key.removePrefix("LIST:").takeIf { it.isNotBlank() }?.let { HomeRow(RowKind.LIST, it) }
+            else FixedRows.firstOrNull { it.name == key }?.let { HomeRow(it) }
+    }
 }
 
 /** How many tiles a row shows on the home screen; the rest are behind "See more". */
@@ -93,7 +108,7 @@ const val HOME_LIMIT = 12
 /** returnTo value meaning "focus the first tile of the top row" (after the wallpaper-only view). */
 const val TOP_KEY = "top"
 
-fun seeMoreKey(kind: RowKind) = "more:${kind.name}"
+fun seeMoreKey(row: HomeRow) = "more:${row.key}"
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -107,7 +122,8 @@ fun HomeScreen(
     watchlist: List<WatchlistItem>,
     because: BecauseRow?,
     popular: List<WatchlistItem>,
-    rowOrder: List<RowKind>,
+    lists: List<LetterboxdList>,
+    rowOrder: List<HomeRow>,
     weather: Weather?,
     night: Boolean,
     stremioLinked: Boolean,
@@ -127,8 +143,9 @@ fun HomeScreen(
     onWatchlist: (WatchlistItem) -> Unit,
     onBecause: (TrendingItem) -> Unit,
     onPopular: (WatchlistItem) -> Unit,
+    onList: (LetterboxdList, WatchlistItem) -> Unit,
     onTitleFocused: (DetailRequest) -> Unit,
-    onSeeMore: (RowKind) -> Unit,
+    onSeeMore: (HomeRow) -> Unit,
     onShowcase: () -> Unit,
     onAllApps: () -> Unit,
     onSearch: () -> Unit,
@@ -155,7 +172,9 @@ fun HomeScreen(
     DisposableEffect(Unit) { onDispose { onDockFocusChanged(false) } }
 
     val becauseItems = because?.items ?: emptyList()
-    fun sizeOf(kind: RowKind) = when (kind) {
+    val listsById = lists.associateBy { it.id }
+    fun sizeOf(row: HomeRow) = when (row.kind) {
+        RowKind.LIST -> listsById[row.listId]?.items?.size ?: 0
         RowKind.CONTINUE -> continueItems.size
         RowKind.BECAUSE -> becauseItems.size
         RowKind.NEW_EPISODES -> newEpisodes.size
@@ -169,8 +188,8 @@ fun HomeScreen(
     val top = rows.firstOrNull()
 
     // A tile's focus hooks: first tile of the top row, and the tile to come back to after a details page.
-    fun tileMod(kind: RowKind, index: Int, key: String?): Modifier = Modifier
-        .then(if (kind == top && index == 0) Modifier.focusRequester(topFirst) else Modifier)
+    fun tileMod(row: HomeRow, index: Int, key: String?): Modifier = Modifier
+        .then(if (row == top && index == 0) Modifier.focusRequester(topFirst) else Modifier)
         .then(if (key != null && key == returnTo) Modifier.focusRequester(backTile) else Modifier)
 
     // Margins keep everything inside the TV/projector "safe area".
@@ -190,21 +209,22 @@ fun HomeScreen(
                 .verticalScroll(rowsScroll),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            for (kind in rowOrder) {
+            for (row in rowOrder) {
+                val kind = row.kind
                 when (kind) {
                     // Continue watching (Stremio)
                     RowKind.CONTINUE -> when {
-                        continueItems.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
+                        continueItems.isNotEmpty() -> ContentRow(kind.title, top == row, onShowcase, rowsScroll, sidewaysSpec) {
                             continueItems.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 BigCard(
                                     title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
                                     progress = item.progress, onClick = { onContinue(item) },
-                                    modifier = tileMod(kind, index, null),
+                                    modifier = tileMod(row, index, null),
                                 )
                             }
                             if (continueItems.size > HOME_LIMIT) {
-                                SeeMoreTile(continueItems.size - HOME_LIMIT, big = true, onClick = { onSeeMore(kind) },
-                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                                SeeMoreTile(continueItems.size - HOME_LIMIT, big = true, onClick = { onSeeMore(row) },
+                                    modifier = tileMod(row, -1, seeMoreKey(row)))
                             }
                         }
                         !stremioLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -217,85 +237,102 @@ fun HomeScreen(
 
                     // Because you watched … (TMDB recommendations for the last thing finished), only titles with streams
                     RowKind.BECAUSE -> if (because != null && becauseItems.isNotEmpty()) {
-                        ContentRow(because.title, top == kind, onShowcase, rowsScroll, sidewaysSpec, note = "Data from TMDB") {
+                        ContentRow(because.title, top == row, onShowcase, rowsScroll, sidewaysSpec, note = "Data from TMDB") {
                             becauseItems.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.title, item.meta, item.image, null, onClick = { onBecause(item) },
                                     onFocused = { onTitleFocused(becauseRequest(item, because)) },
-                                    modifier = tileMod(kind, index, becauseKey(item)),
+                                    modifier = tileMod(row, index, becauseKey(item)),
                                 )
                             }
                             if (becauseItems.size > HOME_LIMIT) {
-                                SeeMoreTile(becauseItems.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
-                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                                SeeMoreTile(becauseItems.size - HOME_LIMIT, big = false, onClick = { onSeeMore(row) },
+                                    modifier = tileMod(row, -1, seeMoreKey(row)))
                             }
                         }
                     }
 
                     // New episodes of series being watched in Stremio
                     RowKind.NEW_EPISODES -> if (newEpisodes.isNotEmpty()) {
-                        ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
+                        ContentRow(kind.title, top == row, onShowcase, rowsScroll, sidewaysSpec) {
                             newEpisodes.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 BigCard(
                                     title = item.name, meta = item.meta, image = item.image, fallbackImage = item.fallbackImage,
                                     progress = null, badge = "NEW", onClick = { onNewEpisode(item) },
-                                    modifier = tileMod(kind, index, null),
+                                    modifier = tileMod(row, index, null),
                                 )
                             }
                             if (newEpisodes.size > HOME_LIMIT) {
-                                SeeMoreTile(newEpisodes.size - HOME_LIMIT, big = true, onClick = { onSeeMore(kind) },
-                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                                SeeMoreTile(newEpisodes.size - HOME_LIMIT, big = true, onClick = { onSeeMore(row) },
+                                    modifier = tileMod(row, -1, seeMoreKey(row)))
                             }
                         }
                     }
 
                     // From your watchlist (Letterboxd via Stremboxd), only films with streams, shuffled
                     RowKind.WATCHLIST -> if (watchlist.isNotEmpty()) {
-                        ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
+                        ContentRow(kind.title, top == row, onShowcase, rowsScroll, sidewaysSpec) {
                             watchlist.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
                                     onFocused = { onTitleFocused(watchlistRequest(item)) },
-                                    modifier = tileMod(kind, index, watchlistKey(item)),
+                                    modifier = tileMod(row, index, watchlistKey(item)),
                                 )
                             }
                             if (watchlist.size > HOME_LIMIT) {
-                                SeeMoreTile(watchlist.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
-                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                                SeeMoreTile(watchlist.size - HOME_LIMIT, big = false, onClick = { onSeeMore(row) },
+                                    modifier = tileMod(row, -1, seeMoreKey(row)))
                             }
                         }
                     }
 
                     // Popular on Letterboxd this week (via Stremboxd), only films with streams
                     RowKind.POPULAR -> if (popular.isNotEmpty()) {
-                        ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec) {
+                        ContentRow(kind.title, top == row, onShowcase, rowsScroll, sidewaysSpec) {
                             popular.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.name, item.meta, item.image, item.poster, onClick = { onPopular(item) },
                                     onFocused = { onTitleFocused(popularRequest(item)) },
-                                    modifier = tileMod(kind, index, popularKey(item)),
+                                    modifier = tileMod(row, index, popularKey(item)),
                                 )
                             }
                             if (popular.size > HOME_LIMIT) {
-                                SeeMoreTile(popular.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
-                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                                SeeMoreTile(popular.size - HOME_LIMIT, big = false, onClick = { onSeeMore(row) },
+                                    modifier = tileMod(row, -1, seeMoreKey(row)))
+                            }
+                        }
+                    }
+
+                    // A Letterboxd list (Top 250 or a custom list from Stremboxd), in the list's order, only films with streams
+                    RowKind.LIST -> listsById[row.listId]?.takeIf { it.items.isNotEmpty() }?.let { list ->
+                        ContentRow(list.name, top == row, onShowcase, rowsScroll, sidewaysSpec, note = list.note) {
+                            list.items.take(HOME_LIMIT).forEachIndexed { index, item ->
+                                CompactTile(
+                                    item.name, item.meta, item.image, item.poster, onClick = { onList(list, item) },
+                                    onFocused = { onTitleFocused(listRequest(list, item)) },
+                                    modifier = tileMod(row, index, listKey(list, item)),
+                                )
+                            }
+                            if (list.items.size > HOME_LIMIT) {
+                                SeeMoreTile(list.items.size - HOME_LIMIT, big = false, onClick = { onSeeMore(row) },
+                                    modifier = tileMod(row, -1, seeMoreKey(row)))
                             }
                         }
                     }
 
                     // Trending this week (TMDB), rated 6.5+ and only titles with streams
                     RowKind.TRENDING -> when {
-                        trending.isNotEmpty() -> ContentRow(kind.title, top == kind, onShowcase, rowsScroll, sidewaysSpec, note = "Data from TMDB") {
+                        trending.isNotEmpty() -> ContentRow(kind.title, top == row, onShowcase, rowsScroll, sidewaysSpec, note = "Data from TMDB") {
                             trending.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.title, item.meta, item.image, null, onClick = { onTrending(item) },
                                     onFocused = { onTitleFocused(trendingRequest(item)) },
-                                    modifier = tileMod(kind, index, trendingKey(item)),
+                                    modifier = tileMod(row, index, trendingKey(item)),
                                 )
                             }
                             if (trending.size > HOME_LIMIT) {
-                                SeeMoreTile(trending.size - HOME_LIMIT, big = false, onClick = { onSeeMore(kind) },
-                                    modifier = tileMod(kind, -1, seeMoreKey(kind)))
+                                SeeMoreTile(trending.size - HOME_LIMIT, big = false, onClick = { onSeeMore(row) },
+                                    modifier = tileMod(row, -1, seeMoreKey(row)))
                             }
                         }
                         !tmdbLinked -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -439,10 +476,11 @@ fun HomeScreen(
         trending.take(HOME_LIMIT).forEach { add(trendingKey(it)) }
         becauseItems.take(HOME_LIMIT).forEach { add(becauseKey(it)) }
         popular.take(HOME_LIMIT).forEach { add(popularKey(it)) }
+        lists.forEach { list -> list.items.take(HOME_LIMIT).forEach { add(listKey(list, it)) } }
         rows.filter { sizeOf(it) > HOME_LIMIT }.forEach { add(seeMoreKey(it)) }
     }
     val backTileShown = returnTo != null && returnTo in shownKeys
-    val wantTop = top != null && (returnTo == TOP_KEY || top == RowKind.CONTINUE)
+    val wantTop = top != null && (returnTo == TOP_KEY || top.kind == RowKind.CONTINUE)
     LaunchedEffect(focusKey, returnTo, backTileShown, wantTop, favourites.isNotEmpty()) {
         runCatching {
             when {
@@ -700,6 +738,7 @@ fun watchlistKey(item: WatchlistItem) = "watchlist:${item.imdbId}"
 fun trendingKey(item: TrendingItem) = "trending:${item.mediaType}:${item.tmdbId}"
 fun becauseKey(item: TrendingItem) = "because:${item.mediaType}:${item.tmdbId}"
 fun popularKey(item: WatchlistItem) = "popular:${item.imdbId}"
+fun listKey(list: LetterboxdList, item: WatchlistItem) = "list:${list.id}:${item.imdbId}"
 
 // A dark glass panel behind the app shelf.
 private val ShelfGlass = Color(0xC7080A10)

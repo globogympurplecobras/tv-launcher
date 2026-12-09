@@ -39,15 +39,18 @@ private val SettingWidth = 520.dp
 @Composable
 fun SettingsScreen(
     nightMode: NightMode,
-    rowOrder: List<RowKind>,
-    rowsOff: Set<RowKind>,
+    rowOrder: List<HomeRow>,
+    rowsOff: Set<String>,
+    rowTitle: (HomeRow) -> String,
+    listsStatus: String,
     version: String,
     updateStatus: UpdateStatus,
     onAndroidSettings: () -> Unit,
     onUpdate: () -> Unit,
     onNightMode: (NightMode) -> Unit,
-    onRowOrder: (List<RowKind>) -> Unit,
-    onRowsOff: (Set<RowKind>) -> Unit,
+    onRowOrder: (List<HomeRow>) -> Unit,
+    onRowsOff: (Set<String>) -> Unit,
+    onRefreshLists: () -> Unit,
 ) {
     val firstFocus = remember { FocusRequester() }
 
@@ -107,15 +110,15 @@ fun SettingsScreen(
             "OK switches a row on or off. ▲ ▼ move it up or down.",
             style = TextStyle(color = CardText, fontSize = 13.sp),
         )
-        rowOrder.forEachIndexed { index, kind ->
-            key(kind) {
+        rowOrder.forEachIndexed { index, row ->
+            key(row.key) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val on = kind !in rowsOff
+                    val on = row.key !in rowsOff
                     SettingItem(
-                        title = kind.title,
+                        title = rowTitle(row),
                         value = if (on) "On" else "Off",
                         valueColour = if (on) Color.White else Color(0x80FFFFFF),
-                        onClick = { onRowsOff(if (on) rowsOff + kind else rowsOff - kind) },
+                        onClick = { onRowsOff(if (on) rowsOff + row.key else rowsOff - row.key) },
                     )
                     MoveButton("▲", enabled = index > 0) {
                         onRowOrder(rowOrder.toMutableList().apply { add(index - 1, removeAt(index)) })
@@ -126,6 +129,18 @@ fun SettingsScreen(
                 }
             }
         }
+        Spacer(Modifier.height(10.dp))
+        SectionTitle("Letterboxd lists")
+        BasicText(
+            "Add or remove lists at stremboxd.com/configure, reinstall the add-on in Stremio, then refresh here.",
+            style = TextStyle(color = CardText, fontSize = 13.sp),
+        )
+        SettingItem(
+            title = "Refresh lists",
+            value = listsStatus,
+            hint = "OK to refresh now",
+            onClick = onRefreshLists,
+        )
         Spacer(Modifier.height(6.dp))
         BasicText(
             "API keys are sent from the Mac with scripts/set-keys.sh.",

@@ -83,7 +83,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     // The wallpaper on its own (Up from the top row); Left/Right change the photo.
     var showcase by remember { mutableStateOf(false) }
     // The "See more" page being shown, or null.
-    var moreRow by remember { mutableStateOf<RowKind?>(null) }
+    var moreRow by remember { mutableStateOf<HomeRow?>(null) }
     // The launcher's own settings page (Settings in the app shelf).
     var showSettings by remember { mutableStateOf(false) }
     // Search (the Search tile in the app shelf). The query and results stay while the launcher is open.
@@ -92,7 +92,6 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var searchResults by remember { mutableStateOf<List<TrendingItem>>(emptyList()) }
     var searchState by remember { mutableStateOf(SearchState.IDLE) }
     var nightMode by remember { mutableStateOf(Prefs.nightMode(context)) }
-    var rowOrder by remember { mutableStateOf(Prefs.rowOrder(context)) }
     var rowsOff by remember { mutableStateOf(Prefs.rowsOff(context)) }
     var weather by remember { mutableStateOf(WeatherService.cached(context)) }
     val version = remember { AppRepository.versionName(context) }
@@ -112,6 +111,11 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var newEpisodes by remember { mutableStateOf(NewEpisodes.load(context, network = false)) }
     var because by remember { mutableStateOf(BecauseYouWatched.cached(context)) }
     var popular by remember { mutableStateOf(LetterboxdPopular.cached(context)) }
+    var lists by remember { mutableStateOf(LetterboxdLists.cached(context)) }
+    var listsRefreshing by remember { mutableStateOf(false) }
+    // Row order depends on which Letterboxd lists exist; bumped when it's changed in Settings.
+    var orderTick by remember { mutableIntStateOf(0) }
+    val rowOrder = remember(lists, orderTick) { Prefs.rowOrder(context, lists.map { it.id }) }
     // The watchlist is shown in a random order, reshuffled every 3 hours and when the launcher is
     // reopened after an hour or more away.
     var shuffleSeed by remember { mutableIntStateOf(0) }
@@ -213,6 +217,9 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         }?.let { trending = it }
         withContext(Dispatchers.IO) { runCatching { LetterboxdPopular.refreshIfStale(context) }.getOrNull() }
             ?.let { popular = it }
+        // Letterboxd lists (Top 250 + custom lists from Stremboxd): every 12 hours, or when lists change.
+        withContext(Dispatchers.IO) { runCatching { LetterboxdLists.refreshIfStale(context) }.getOrNull() }
+            ?.let { lists = it }
     }
 
     // Search as you type: waits for a short pause in typing, then asks TMDB.
@@ -310,7 +317,13 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     val night = nightActive(nightMode, phase)
     val nightAmount by animateFloatAsState(if (night) 1f else 0f, tween(1500), label = "night")
     // Rows switched off in Settings aren't shown; the rest keep the chosen order.
-    val shownRows = remember(rowOrder, rowsOff) { rowOrder.filter { it !in rowsOff } }
+    val shownRows = remember(rowOrder, rowsOff) { rowOrder.filter { it.key !in rowsOff } }
+
+    fun rowTitle(row: HomeRow): String = when (row.kind) {
+        RowKind.LIST -> lists.firstOrNull { it.id == row.listId }?.name ?: row.kind.title
+        RowKind.BECAUSE -> because?.title ?: row.kind.title
+        else -> row.kind.title
+    }
 
     fun openDetail(req: DetailRequest) {
         returnTo = req.key
@@ -353,6 +366,13 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 nightMode = nightMode,
                 rowOrder = rowOrder,
                 rowsOff = rowsOff,
+                rowTitle = { rowTitle(it) },
+                listsStatus = when {
+                    listsRefreshing -> "Refreshing…"
+                    lists.isEmpty() -> "No lists yet"
+                    lists.size == 1 -> "1 list"
+                    else -> "${lists.size} lists"
+                },
                 version = version,
                 updateStatus = Updater.status,
                 onAndroidSettings = { AppRepository.openSettings(context) },
@@ -362,12 +382,23 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                     Prefs.setNightMode(context, it)
                 },
                 onRowOrder = {
-                    rowOrder = it
                     Prefs.setRowOrder(context, it)
+                    orderTick++
                 },
                 onRowsOff = {
                     rowsOff = it
                     Prefs.setRowsOff(context, it)
+                },
+                onRefreshLists = {
+                    if (!listsRefreshing) scope.launch {
+                        listsRefreshing = true
+                        // Ask Stremio for the add-ons again, so lists just added in Stremboxd show up.
+                        withContext(Dispatchers.IO) {
+                            StremioAddons.invalidate(context)
+                            runCatching { LetterboxdLists.refreshIfStale(context, force = true) }.getOrNull()
+                        }?.let { lists = it }
+                        listsRefreshing = false
+                    }
                 },
             )
         } else if (showSearch) {
@@ -384,8 +415,16 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 },
                 onFocused = { item -> prefetch(searchRequest(item)) },
             )
-        } else if (more != null) homeState.SaveableStateProvider("more:${more.name}") {
-            val items = when (more) {
+        } else if (more != null) homeState.SaveableStateProvider("more:${more.key}") {
+            val moreList = lists.firstOrNull { it.id == more.listId }
+            val items = when (more.kind) {
+                RowKind.LIST -> moreList?.let { list ->
+                    list.items.map { item ->
+                        val req = listRequest(list, item)
+                        GridItem(req.key, item.name, item.meta, item.image, item.poster, big = false,
+                            onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                    }
+                } ?: emptyList()
                 RowKind.CONTINUE -> continueItems.map { item ->
                     GridItem("continue:${item.videoId}", item.name, item.meta, item.image, item.fallbackImage, big = true,
                         progress = item.progress, onClick = { Stremio.open(context, item) })
@@ -419,8 +458,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 }
             }
             MoreScreen(
-                title = if (more == RowKind.BECAUSE) because?.title ?: more.title else more.title,
-                note = if (more == RowKind.TRENDING || more == RowKind.BECAUSE) "Data from TMDB" else null,
+                title = rowTitle(more),
+                note = when (more.kind) {
+                    RowKind.TRENDING, RowKind.BECAUSE -> "Data from TMDB"
+                    RowKind.LIST -> moreList?.note
+                    else -> null
+                },
                 items = items,
                 returnTo = returnTo,
             )
@@ -453,6 +496,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 watchlist = watchlist,
                 because = because,
                 popular = popular,
+                lists = lists,
                 rowOrder = shownRows,
                 weather = weather,
                 night = night,
@@ -473,11 +517,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 onWatchlist = { openDetail(watchlistRequest(it)) },
                 onBecause = { item -> because?.let { openDetail(becauseRequest(item, it)) } },
                 onPopular = { openDetail(popularRequest(it)) },
+                onList = { list, item -> openDetail(listRequest(list, item)) },
                 // Resting on a tile for a moment starts loading its details page in the background.
                 onTitleFocused = { prefetch(it) },
-                onSeeMore = { kind ->
+                onSeeMore = { row ->
                     returnTo = null
-                    moreRow = kind
+                    moreRow = row
                 },
                 onShowcase = {
                     showcase = true

@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
                 StremioAddons.invalidate(this)
                 Watchlist.invalidate(this)
                 LetterboxdPopular.invalidate(this)
+                LetterboxdLists.invalidate(this)
                 BecauseYouWatched.invalidate(this)
                 Streams.clear(this)
             }
