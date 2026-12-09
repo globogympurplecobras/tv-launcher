@@ -11,6 +11,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -178,7 +179,7 @@ fun HomeScreen(
         // The rows sit in one column between the clock and the dock. It only scrolls when focus moves to
         // another row (that row slides to the top); moving left/right never moves it up or down.
         // Each row shows up to 12, then a "See more" tile.
-        val sidewaysSpec = LocalBringIntoViewSpec.current
+        val sidewaysSpec = rememberEdgeScrollSpec()
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoAutoScroll) {
         Column(
             modifier = Modifier
@@ -454,6 +455,31 @@ fun Clock(now: LocalDateTime, weather: Weather?, dim: Boolean, modifier: Modifie
             text = now.format(DateFormat),
             style = TextStyle(color = if (dim) Color(0xA6F1F3F7) else Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
         )
+    }
+}
+
+/**
+ * Sideways scrolling inside a row (0.1.18). Android TV's default keeps the focused tile at a fixed
+ * point about a third of the way in, so every move between rows slid the new row sideways to line the
+ * tile up. Now a row only scrolls when the tile is partly off screen, just far enough to show it plus
+ * a little of the next one ([margin]); a fully visible tile never moves the row.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberEdgeScrollSpec(): BringIntoViewSpec {
+    val margin = with(LocalDensity.current) { 40.dp.toPx() }
+    return remember(margin) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val end = offset + size
+                return when {
+                    offset >= 0f && end <= containerSize -> 0f                       // already fully visible
+                    size >= containerSize -> offset                                   // bigger than the row: line up its start
+                    offset < 0f -> offset - margin.coerceAtMost(containerSize - size) // off the left: scroll back
+                    else -> end - containerSize + margin.coerceAtMost(containerSize - size) // off the right
+                }
+            }
+        }
     }
 }
 
