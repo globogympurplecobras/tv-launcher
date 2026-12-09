@@ -27,6 +27,9 @@ fun trendingRequest(item: TrendingItem) =
 fun becauseRequest(item: TrendingItem, row: BecauseRow) =
     DetailRequest(item.mediaType, item.tmdbId, null, item.title, item.image, row.title, becauseKey(item))
 
+fun searchRequest(item: TrendingItem) =
+    DetailRequest(item.mediaType, item.tmdbId, null, item.title, item.image, "Search", searchKey(item))
+
 fun popularRequest(item: WatchlistItem) =
     DetailRequest("movie", null, item.imdbId, item.name, item.image, "Popular on Letterboxd", popularKey(item))
 
@@ -44,12 +47,14 @@ data class TitleDetails(
     val trailerKey: String?,          // YouTube video id
     val rottenTomatoes: String?,      // "94%"
     val imdbRating: String?,          // "7.8"
+    val ratingsVia: String?,          // "MDBList" / "OMDb" / "MDBList + OMDb", for the credit line
 )
 
 /**
- * Full details for the details page: TMDB (synopsis, cast, director, certificate, trailer) and
- * OMDb (Rotten Tomatoes critics score + IMDb rating). Answers are saved on the device (TMDB 3 days,
- * OMDb 7 days) so reopening a title is instant and works offline. Blocking: call off the main thread.
+ * Full details for the details page: TMDB (synopsis, cast, director, certificate, trailer) and the
+ * Rotten Tomatoes critics score + IMDb rating from MDBList (0.1.17; free key, ~1,000 requests a day),
+ * with OMDb filling anything MDBList doesn't have. Answers are saved on the device (TMDB 3 days,
+ * MDBList and OMDb 7 days) so reopening a title is instant and works offline. Blocking: call off the main thread.
  */
 object Details {
     private const val TAG = "Details"
@@ -90,7 +95,9 @@ object Details {
 
         val imdb = (if (isMovie) tmdb.optString("imdb_id") else tmdb.optJSONObject("external_ids")?.optString("imdb_id"))
             ?.takeIf { it.startsWith("tt") } ?: req.imdbId
-        val omdb = imdb?.let { omdbDetails(context, it) }
+        // MDBList first (it still has Rotten Tomatoes); OMDb only if something is missing.
+        val mdb = imdb?.let { mdblistRatings(context, it, isMovie) }
+        val omdb = if (imdb != null && (mdb?.first == null || mdb?.second == null)) omdbDetails(context, imdb) else null
 
         val title = clean(tmdb.optString(if (isMovie) "title" else "name")) ?: req.title
         val meta = mutableListOf<String>()
@@ -130,11 +137,21 @@ object Details {
             CastMember(name, clean(c.optString("character")) ?: "", clean(c.optString("profile_path"))?.let { "https://image.tmdb.org/t/p/w185$it" })
         }
 
-        val rt = omdb?.optJSONArray("Ratings")?.let { r ->
+        val omdbRt = omdb?.optJSONArray("Ratings")?.let { r ->
             (0 until r.length()).mapNotNull { r.optJSONObject(it) }
                 .firstOrNull { it.optString("Source") == "Rotten Tomatoes" }?.optString("Value")
         }?.let { clean(it) }
-        val imdbRating = omdb?.optString("imdbRating")?.let { clean(it) }
+        val omdbImdb = omdb?.optString("imdbRating")?.let { clean(it) }
+        val rt = mdb?.first ?: omdbRt
+        val imdbRating = mdb?.second ?: omdbImdb
+        val fromMdb = (mdb?.first != null && rt != null) || (mdb?.second != null && imdbRating != null)
+        val fromOmdb = (mdb?.first == null && omdbRt != null) || (mdb?.second == null && omdbImdb != null)
+        val via = when {
+            fromMdb && fromOmdb -> "MDBList + OMDb"
+            fromMdb -> "MDBList"
+            fromOmdb -> "OMDb"
+            else -> null
+        }
 
         return TitleDetails(
             title = title,
@@ -148,6 +165,7 @@ object Details {
             trailerKey = trailer(tmdb),
             rottenTomatoes = rt,
             imdbRating = imdbRating,
+            ratingsVia = via,
         )
     }
 
@@ -182,6 +200,34 @@ object Details {
                 Log.i(TAG, "OMDb: ${o.optString("Error")}"); null
             }
         }.onFailure { Log.i(TAG, "OMDb failed for $imdb: ${it.message}") }.getOrNull() ?: stale(file)
+    }
+
+    /**
+     * (Rotten Tomatoes critics "94%", IMDb "7.8") from MDBList, either may be null; null if there's no
+     * key or no answer. New API first (api.mdblist.com/imdb/{movie|show}/{id}), then the older one.
+     */
+    private fun mdblistRatings(context: Context, imdb: String, isMovie: Boolean): Pair<String?, String?>? {
+        val key = Prefs.mdblistKey(context) ?: return null
+        val file = File(dir(context), "mdb-$imdb.json")
+        val o = fresh(file, OMDB_MS) ?: run {
+            val urls = listOf(
+                "https://api.mdblist.com/imdb/${if (isMovie) "movie" else "show"}/$imdb?apikey=$key",
+                "https://mdblist.com/api/?apikey=$key&i=$imdb",
+            )
+            urls.firstNotNullOfOrNull { url ->
+                runCatching { JSONObject(Net.get(url)) }
+                    .onFailure { Log.i(TAG, "MDBList failed for $imdb: ${it.message}") }
+                    .getOrNull()
+                    ?.takeIf { it.has("ratings") }
+            }?.also { save(file, it) }
+        } ?: stale(file) ?: return null
+        val ratings = o.optJSONArray("ratings") ?: return null
+        fun value(source: String): Double? = (0 until ratings.length()).mapNotNull { ratings.optJSONObject(it) }
+            .firstOrNull { it.optString("source") == source }
+            ?.let { r -> if (r.isNull("value")) null else r.optDouble("value").takeIf { !it.isNaN() && it > 0 } }
+        val rt = value("tomatoes")?.let { "${it.toInt()}%" }
+        val imdbRating = value("imdb")?.let { "%.1f".format(java.util.Locale.UK, it) }
+        return rt to imdbRating
     }
 
     /** The official YouTube trailer if there is one (English first), else any trailer, else a teaser. */

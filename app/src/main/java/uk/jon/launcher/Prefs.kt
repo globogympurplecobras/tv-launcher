@@ -9,6 +9,7 @@ object Prefs {
     private const val TMDB_KEY = "tmdb_key"
     private const val STREMIO_KEY = "stremio_auth"
     private const val OMDB_KEY = "omdb_key"
+    private const val MDBLIST_KEY = "mdblist_key"
     private const val DOCK_APPS = "dock_apps"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -39,6 +40,13 @@ object Prefs {
 
     fun setOmdbKey(context: Context, key: String) {
         prefs(context).edit().putString(OMDB_KEY, key.trim()).apply()
+    }
+
+    fun mdblistKey(context: Context): String? =
+        prefs(context).getString(MDBLIST_KEY, null)?.takeIf { it.isNotBlank() }
+
+    fun setMdblistKey(context: Context, key: String) {
+        prefs(context).edit().putString(MDBLIST_KEY, key.trim()).apply()
     }
 
     /** The wallpaper photo last shown for a time of day, and when (so a restart doesn't go back to the first photo). */

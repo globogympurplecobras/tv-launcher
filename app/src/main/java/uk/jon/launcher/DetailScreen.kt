@@ -80,7 +80,14 @@ fun DetailScreen(req: DetailRequest) {
         details = d
         failed = d == null
         val imdb = d?.imdbId ?: req.imdbId
-        if (imdb != null) streams = withContext(Dispatchers.IO) { Streams.known(context, if (isMovie) "movie" else "series", if (isMovie) imdb else "$imdb:1:1") }
+        if (imdb != null) {
+            val type = if (isMovie) "movie" else "series"
+            val video = if (isMovie) imdb else "$imdb:1:1"
+            // Titles no row has checked (e.g. from Search) are checked now.
+            streams = withContext(Dispatchers.IO) {
+                Streams.known(context, type, video) ?: runCatching { Streams.checkOne(context, type, video) }.getOrNull()
+            }
+        }
     }
     LaunchedEffect(Unit) { runCatching { openFocus.requestFocus() } }
 
@@ -189,7 +196,7 @@ fun DetailScreen(req: DetailRequest) {
             }
 
             BasicText(
-                text = if (d?.rottenTomatoes != null || d?.imdbRating != null) "Data from TMDB · ratings via OMDb" else "Data from TMDB",
+                text = d?.ratingsVia?.let { "Data from TMDB · ratings via $it" } ?: "Data from TMDB",
                 modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp),
                 style = TextStyle(color = Color(0xFFAEB6C4), fontSize = 12.sp, shadow = SoftShadow),
             )

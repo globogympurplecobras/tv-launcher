@@ -97,6 +97,10 @@ class MainActivity : ComponentActivity() {
             Prefs.setOmdbKey(this, it)
             changed = true
         }
+        intent.getStringExtra(EXTRA_MDBLIST_KEY)?.takeIf { it.isNotBlank() }?.let {
+            Prefs.setMdblistKey(this, it)
+            changed = true
+        }
         if (changed) {
             Details.clearMemory()
             keyTick.intValue += 1
@@ -108,5 +112,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_TMDB_KEY = "tmdb_key"
         const val EXTRA_STREMIO_KEY = "stremio_auth"
         const val EXTRA_OMDB_KEY = "omdb_key"
+        const val EXTRA_MDBLIST_KEY = "mdblist_key"
     }
 }

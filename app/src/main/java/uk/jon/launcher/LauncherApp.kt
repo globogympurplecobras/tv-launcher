@@ -86,6 +86,11 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var moreRow by remember { mutableStateOf<RowKind?>(null) }
     // The launcher's own settings page (Settings in the app shelf).
     var showSettings by remember { mutableStateOf(false) }
+    // Search (the Search tile in the app shelf). The query and results stay while the launcher is open.
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<TrendingItem>>(emptyList()) }
+    var searchState by remember { mutableStateOf(SearchState.IDLE) }
     var nightMode by remember { mutableStateOf(Prefs.nightMode(context)) }
     var rowOrder by remember { mutableStateOf(Prefs.rowOrder(context)) }
     var rowsOff by remember { mutableStateOf(Prefs.rowsOff(context)) }
@@ -119,7 +124,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
     }
     // Nothing open on top of the home screen (no details page, grid, picker or wallpaper view).
-    fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null && !showSettings
+    fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null && !showSettings && !showSearch
 
     // From the rows, jump to the dock; from the dock, back to the top row.
     fun toggleDock() {
@@ -138,6 +143,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         showcase = false
         moreRow = null
         showSettings = false
+        showSearch = false
         if (again) toggleDock() else focusTick++
     }
 
@@ -157,6 +163,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
             swapSlot != null -> swapSlot = null
             showAllApps -> showAllApps = false
             showSettings -> showSettings = false
+            showSearch -> {
+                showSearch = false
+                returnTo = SEARCH_KEY
+            }
             !isHome && dockFocused -> onExit()
             else -> toggleDock()
         }
@@ -198,6 +208,32 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         }?.let { trending = it }
         withContext(Dispatchers.IO) { runCatching { LetterboxdPopular.refreshIfStale(context) }.getOrNull() }
             ?.let { popular = it }
+    }
+
+    // Search as you type: waits for a short pause in typing, then asks TMDB.
+    LaunchedEffect(searchQuery, keyTick) {
+        val q = searchQuery.trim()
+        if (q.length < 2) {
+            searchResults = emptyList()
+            searchState = SearchState.IDLE
+            return@LaunchedEffect
+        }
+        Search.peek(q)?.let {
+            searchResults = it
+            searchState = SearchState.DONE
+            return@LaunchedEffect
+        }
+        searchState = SearchState.SEARCHING
+        delay(450)
+        if (Prefs.tmdbKey(context) == null) {
+            searchState = SearchState.NO_KEY
+            return@LaunchedEffect
+        }
+        val found = withContext(Dispatchers.IO) { runCatching { Search.run(context, q) }.getOrNull() }
+        if (found == null) searchState = SearchState.FAILED else {
+            searchResults = found
+            searchState = SearchState.DONE
+        }
     }
 
     LaunchedEffect(resumeTick, now.hour / 3) {
@@ -327,6 +363,20 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                     Prefs.setRowsOff(context, it)
                 },
             )
+        } else if (showSearch) {
+            SearchScreen(
+                query = searchQuery,
+                state = searchState,
+                results = searchResults,
+                suggestions = trending,
+                returnTo = returnTo,
+                onQuery = { searchQuery = it },
+                onOpen = { item ->
+                    val req = if (searchQuery.isBlank()) trendingRequest(item).copy(key = searchKey(item)) else searchRequest(item)
+                    openDetail(req)
+                },
+                onFocused = { item -> prefetch(searchRequest(item)) },
+            )
         } else if (more != null) homeState.SaveableStateProvider("more:${more.name}") {
             val items = when (more) {
                 RowKind.CONTINUE -> continueItems.map { item ->
@@ -425,6 +475,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                     showcase = true
                 },
                 onAllApps = { showAllApps = true },
+                onSearch = {
+                    returnTo = null
+                    showSearch = true
+                },
                 onSettings = { showSettings = true },
                 onSwapDockSlot = { swapSlot = it },
             )

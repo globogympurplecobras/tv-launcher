@@ -129,6 +129,7 @@ fun HomeScreen(
     onSeeMore: (RowKind) -> Unit,
     onShowcase: () -> Unit,
     onAllApps: () -> Unit,
+    onSearch: () -> Unit,
     onSettings: () -> Unit,
     onSwapDockSlot: (Int) -> Unit,
 ) {
@@ -141,6 +142,7 @@ fun HomeScreen(
     val topFirst = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
     val backTile = remember { FocusRequester() }
+    val searchTile = remember { FocusRequester() }
     // The dock opens out into a bigger app shelf while it has focus, and the rows fade behind it.
     var dockFocused by remember { mutableStateOf(false) }
     val rowsScroll = rememberScrollState()
@@ -384,11 +386,19 @@ fun HomeScreen(
                 }
                 DockItem(
                     expanded = dockFocused,
+                    label = "Search",
+                    app = null,
+                    glyph = DockGlyph.SEARCH,
+                    onClick = onSearch,
+                    modifier = Modifier.focusRequester(searchTile)
+                        .then(if (favourites.isEmpty()) Modifier.focusRequester(firstDock) else Modifier),
+                )
+                DockItem(
+                    expanded = dockFocused,
                     label = "All apps",
                     app = null,
                     glyph = DockGlyph.ALL_APPS,
                     onClick = onAllApps,
-                    modifier = if (favourites.isEmpty()) Modifier.focusRequester(firstDock) else Modifier,
                 )
                 DockItem(expanded = dockFocused, label = "Settings", app = null, glyph = DockGlyph.SETTINGS, onClick = onSettings)
             }
@@ -417,6 +427,7 @@ fun HomeScreen(
     LaunchedEffect(focusKey, returnTo, backTileShown, wantTop, favourites.isNotEmpty()) {
         runCatching {
             when {
+                returnTo == SEARCH_KEY -> searchTile.requestFocus()
                 backTileShown -> backTile.requestFocus()
                 wantTop -> topFirst.requestFocus()
                 else -> firstDock.requestFocus()
@@ -648,12 +659,12 @@ fun popularKey(item: WatchlistItem) = "popular:${item.imdbId}"
 
 // A dark glass panel behind the app shelf.
 private val ShelfGlass = Color(0xC7080A10)
-// Six shelf tiles of 124dp with 12dp gaps.
-private val ShelfTileWidth = 124.dp
-private val ShelfTileHeight = 70.dp
-private val ShelfWidth = 804.dp
+// Seven shelf tiles of 110dp with 12dp gaps (four apps, Search, All apps, Settings).
+private val ShelfTileWidth = 110.dp
+private val ShelfTileHeight = 66.dp
+private val ShelfWidth = 842.dp
 
-private enum class DockGlyph { ADD, ALL_APPS, SETTINGS }
+private enum class DockGlyph { ADD, SEARCH, ALL_APPS, SETTINGS }
 
 /**
  * One dock item. Collapsed it's a pill with the app's name; in the opened-out shelf it's a bigger tile
@@ -728,6 +739,7 @@ private fun GlyphIcon(glyph: DockGlyph) {
         ) {
             Box(Modifier.size(6.dp).background(Color.White, CircleShape))
         }
+        DockGlyph.SEARCH -> SearchGlyph(size = 22.dp)
         DockGlyph.ADD -> BasicText("+", style = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
     }
 }

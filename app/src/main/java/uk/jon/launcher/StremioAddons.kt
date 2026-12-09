@@ -157,6 +157,23 @@ object Streams {
         return if (System.currentTimeMillis() - saved.optLong("at") < if (ok) YES_MS else NO_MS) ok else null
     }
 
+    /**
+     * Checks one title now (saved answer if recent, else asks the stream add-ons) and saves the answer.
+     * Used by the details page for titles no row has checked yet (e.g. search results). Blocking.
+     */
+    fun checkOne(context: Context, type: String, videoId: String): Boolean? {
+        val addons = StremioAddons.load(context)
+        val cache = synchronized(lock) { readCache(context) }
+        val answer = check(addons, cache, type, videoId)
+        synchronized(lock) {
+            // Merge into whatever is saved now, so answers saved meanwhile by a row aren't lost.
+            val latest = readCache(context)
+            cache.optJSONObject("$type/$videoId")?.let { latest.put("$type/$videoId", it) }
+            writeCache(context, latest)
+        }
+        return answer
+    }
+
     /** true = has streams, false = every stream add-on answered with none, null = couldn't tell. */
     private fun check(addons: List<Addon>, cache: JSONObject, type: String, videoId: String): Boolean? {
         val key = "$type/$videoId"
