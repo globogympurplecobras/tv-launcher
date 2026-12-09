@@ -113,6 +113,7 @@ fun HomeScreen(
     stremioLinked: Boolean,
     tmdbLinked: Boolean,
     version: String,
+    updateReady: String?,
     credit: String?,
     focusKey: Int,
     jumpTick: Int,
@@ -321,6 +322,16 @@ fun HomeScreen(
                         style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 12.sp, shadow = SoftShadow),
                     )
                 }
+                if (updateReady != null) {
+                    // A newer launcher is on the update site (Settings → Updates installs it).
+                    BasicText(
+                        text = "Update $updateReady ready · Apps → Settings",
+                        modifier = Modifier
+                            .background(Glass, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = TextStyle(color = UpdateAmber, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    )
+                }
                 BasicText(
                     text = version,
                     style = TextStyle(color = Color(0x99FFFFFF), fontSize = 10.sp),
@@ -401,7 +412,14 @@ fun HomeScreen(
                     glyph = DockGlyph.ALL_APPS,
                     onClick = onAllApps,
                 )
-                DockItem(expanded = dockFocused, label = "Settings", app = null, glyph = DockGlyph.SETTINGS, onClick = onSettings)
+                DockItem(
+                    expanded = dockFocused,
+                    label = "Settings",
+                    app = null,
+                    glyph = DockGlyph.SETTINGS,
+                    onClick = onSettings,
+                    badge = updateReady != null,
+                )
             }
         }
     }
@@ -705,6 +723,7 @@ private fun DockItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    badge: Boolean = false,
 ) {
     FocusSurface(
         onClick = onClick,
@@ -735,7 +754,17 @@ private fun DockItem(
                 if (icon != null) {
                     Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(28.dp))
                 } else if (glyph != null) {
-                    GlyphIcon(glyph)
+                    Box {
+                        GlyphIcon(glyph)
+                        // Gold dot: an update is ready (Settings → Updates).
+                        if (badge) Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 6.dp, y = (-4).dp)
+                                .size(9.dp)
+                                .background(UpdateAmber, CircleShape)
+                        )
+                    }
                 }
                 BasicText(
                     text = label,

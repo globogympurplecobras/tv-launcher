@@ -13,3 +13,8 @@ A custom home screen for Jon's Google TV devices (TCL 65C835K, Thomson Streaming
 - Shows up as a normal app too, so it can be tried before it becomes the home screen.
 
 Design: "TV Launcher – Design Directions" canvas, revision 3.
+
+## Self-update (0.1.19)
+- After each build, GitHub Actions publishes the APK and `latest.json` to **tv.buildlog.fyi** (a static-files Cloudflare Worker, config in `updates/wrangler.jsonc`). Needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without them the step is skipped.
+- The launcher checks at most every 6 hours. When a newer build is there, "Update ready" shows bottom right and a gold dot on the shelf's Settings tile; Settings → Updates downloads it, checks the SHA-256, package name and signing key, and Android asks for one press of Install.
+- The first time, Android may ask to allow installs from TV Launcher (or from the Mac: `adb shell appops set uk.jon.launcher REQUEST_INSTALL_PACKAGES allow`).

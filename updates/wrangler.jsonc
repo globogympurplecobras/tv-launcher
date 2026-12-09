@@ -1,0 +1,9 @@
+// The update site, tv.buildlog.fyi: a static-files-only Cloudflare Worker on Jon's account.
+// GitHub Actions fills ./public (latest.json + the newest APK) and deploys it after every build.
+{
+  "name": "tv-launcher-updates",
+  "compatibility_date": "2025-06-01",
+  "assets": { "directory": "./public" },
+  "workers_dev": true,
+  "routes": [{ "pattern": "tv.buildlog.fyi", "custom_domain": true }]
+}

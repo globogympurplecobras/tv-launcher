@@ -64,3 +64,41 @@ jobs:
           git add -A
           git commit -q -m "Build 0.1.${GITHUB_RUN_NUMBER}"
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" builds
+
+      # Self-update: the APK + latest.json go to tv.buildlog.fyi (Cloudflare Worker, static files only).
+      # Skipped until the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are added.
+      - name: Prepare the update site
+        id: site
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
+            echo "::notice::Update site not published: add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          APK="tv-launcher-${VERSION}.apk"
+          mkdir -p updates/public
+          cp "out/${APK}" updates/public/
+          SHA=$(sha256sum "updates/public/${APK}" | cut -d' ' -f1)
+          NOTES=$(git log -1 --format=%s)
+          jq -n --argjson code "$GITHUB_RUN_NUMBER" --arg name "$VERSION" --arg apk "$APK" --arg sha "$SHA" \
+            --arg notes "$NOTES" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{versionCode: $code, versionName: $name, apk: $apk, sha256: $sha, notes: $notes, built: $built}' \
+            > updates/public/latest.json
+          printf '/latest.json\n  Cache-Control: no-cache\n/*.apk\n  Content-Type: application/vnd.android.package-archive\n' \
+            > updates/public/_headers
+          printf '<!doctype html><meta charset="utf-8"><title>TV Launcher updates</title><body style="font:16px system-ui;margin:3em">TV Launcher %s · <a href="latest.json">latest.json</a></body>\n' "$VERSION" \
+            > updates/public/index.html
+          cat updates/public/latest.json
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the update site
+        if: steps.site.outputs.publish == 'true'
+        working-directory: updates
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy

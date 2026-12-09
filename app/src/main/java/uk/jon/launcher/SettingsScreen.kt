@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -41,7 +42,9 @@ fun SettingsScreen(
     rowOrder: List<RowKind>,
     rowsOff: Set<RowKind>,
     version: String,
+    updateStatus: UpdateStatus,
     onAndroidSettings: () -> Unit,
+    onUpdate: () -> Unit,
     onNightMode: (NightMode) -> Unit,
     onRowOrder: (List<RowKind>) -> Unit,
     onRowsOff: (Set<RowKind>) -> Unit,
@@ -66,6 +69,28 @@ fun SettingsScreen(
             onClick = onAndroidSettings,
             modifier = Modifier.focusRequester(firstFocus),
         )
+        val (updateValue, updateHint) = updateText(updateStatus)
+        SettingItem(
+            title = "Updates",
+            value = updateValue,
+            hint = updateHint,
+            valueColour = if (updateStatus is UpdateStatus.Available) UpdateAmber else CardText,
+            onClick = onUpdate,
+        )
+        val notes = when (updateStatus) {
+            is UpdateStatus.Available -> updateStatus.info.notes
+            is UpdateStatus.Downloading -> updateStatus.info.notes
+            else -> ""
+        }
+        if (notes.isNotBlank()) {
+            BasicText(
+                "What's new: $notes",
+                modifier = Modifier.width(SettingWidth).padding(horizontal = 18.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = Color(0xB3FFFFFF), fontSize = 12.sp),
+            )
+        }
         SettingItem(
             title = "Night mode",
             value = nightMode.label,
@@ -111,6 +136,20 @@ fun SettingsScreen(
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
 }
 
+/** Gold, for "update ready". */
+val UpdateAmber = Color(0xFFFFD27A)
+
+/** The Updates item's value and small hint for each update state. */
+private fun updateText(status: UpdateStatus): Pair<String, String?> = when (status) {
+    UpdateStatus.Idle -> "Not checked yet" to "OK to check now"
+    UpdateStatus.Checking -> "Checking…" to null
+    UpdateStatus.UpToDate -> "Up to date" to "OK to check again"
+    is UpdateStatus.Available -> "${status.info.versionName} ready" to "OK to install"
+    is UpdateStatus.Downloading -> "Downloading ${status.percent}%" to null
+    is UpdateStatus.Installing -> "Installing ${status.info.versionName}" to "Press Install when asked"
+    is UpdateStatus.Failed -> status.message to "OK to try again"
+}
+
 @Composable
 private fun SectionTitle(text: String) {
     BasicText(text, style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
@@ -134,8 +173,8 @@ private fun SettingItem(
         ) {
             BasicText(title, style = TextStyle(color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium))
             Column(horizontalAlignment = Alignment.End) {
-                BasicText(value, style = TextStyle(color = valueColour, fontSize = 14.sp, fontWeight = FontWeight.Medium))
-                if (hint != null) BasicText(hint, style = TextStyle(color = Color(0x80FFFFFF), fontSize = 11.sp))
+                BasicText(value, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = valueColour, fontSize = 14.sp, fontWeight = FontWeight.Medium))
+                if (hint != null) BasicText(hint, maxLines = 1, style = TextStyle(color = Color(0x80FFFFFF), fontSize = 11.sp))
             }
         }
     }

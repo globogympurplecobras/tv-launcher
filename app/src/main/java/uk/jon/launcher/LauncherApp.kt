@@ -190,6 +190,11 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         withContext(Dispatchers.IO) { runCatching { BecauseYouWatched.refreshIfNeeded(context) }.getOrNull() }
             ?.let { because = it.takeIf { row -> row.items.isNotEmpty() } }
     }
+    // Self-update: shows a saved "update ready" at once, then asks tv.buildlog.fyi at most every 6 hours.
+    LaunchedEffect(resumeTick, now.hour) {
+        Updater.start(context)
+        withContext(Dispatchers.IO) { runCatching { Updater.check(context, force = false) } }
+    }
     // Weather: every 30 minutes (the saved reading shows straight away).
     LaunchedEffect(keyTick, now.hour, now.minute / 30) {
         withContext(Dispatchers.IO) { runCatching { WeatherService.refreshIfStale(context) }.getOrNull() }
@@ -349,7 +354,9 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 rowOrder = rowOrder,
                 rowsOff = rowsOff,
                 version = version,
+                updateStatus = Updater.status,
                 onAndroidSettings = { AppRepository.openSettings(context) },
+                onUpdate = { scope.launch(Dispatchers.IO) { Updater.press(context) } },
                 onNightMode = {
                     nightMode = it
                     Prefs.setNightMode(context, it)
@@ -452,6 +459,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 stremioLinked = stremioLinked,
                 tmdbLinked = tmdbLinked,
                 version = version,
+                updateReady = (Updater.status as? UpdateStatus.Available)?.info?.versionName,
                 credit = background.credit,
                 focusKey = focusTick,
                 jumpTick = jumpTick,

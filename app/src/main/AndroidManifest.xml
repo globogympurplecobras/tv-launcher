@@ -3,6 +3,8 @@
 
     <!-- Wallpapers from Unsplash (and later the Stremio/TMDB rows). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Self-update: hands a newer launcher APK (from tv.buildlog.fyi) to Android's installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -62,5 +64,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+
+        <!-- The installer's answer during a self-update (Install screen to show, or the result). -->
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
     </application>
 </manifest>
