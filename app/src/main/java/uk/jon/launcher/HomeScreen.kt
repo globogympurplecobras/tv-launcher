@@ -124,16 +124,7 @@ fun HomeScreen(
 
     // Margins keep everything inside the TV/projector "safe area".
     Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp)) {
-        Column(Modifier.align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            BasicText(
-                text = now.format(TimeFormat),
-                style = TextStyle(color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Normal, shadow = SoftShadow),
-            )
-            BasicText(
-                text = now.format(DateFormat),
-                style = TextStyle(color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
-            )
-        }
+        Clock(now, Modifier.align(Alignment.TopStart))
 
         // The rows sit in one column that scrolls as focus moves down, between the clock and the dock.
         // Focusing a card scrolls it into view. Each row shows up to 12, then a "See more" tile.
@@ -280,6 +271,21 @@ fun HomeScreen(
                 else -> firstDock.requestFocus()
             }
         }
+    }
+}
+
+/** The big clock and date, top left (also shown in the wallpaper-only view). */
+@Composable
+fun Clock(now: LocalDateTime, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BasicText(
+            text = now.format(TimeFormat),
+            style = TextStyle(color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Normal, shadow = SoftShadow),
+        )
+        BasicText(
+            text = now.format(DateFormat),
+            style = TextStyle(color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
+        )
     }
 }
 

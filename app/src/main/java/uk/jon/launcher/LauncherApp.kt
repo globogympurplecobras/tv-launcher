@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -243,6 +244,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, keyTick: Int, isHome: Boolean, o
         val more = moreRow
         if (showcase) {
             Showcase(
+                now = now,
                 credit = background.credit,
                 hasPhotos = background.photo != null,
                 onStep = { changePhoto(it) },
@@ -418,11 +420,11 @@ private fun AppTile(app: AppEntry, onClick: () -> Unit, modifier: Modifier = Mod
 }
 
 /**
- * The wallpaper on its own: no clock, rows or dock. Left/Right change the photo; Down, OK or Back
+ * The wallpaper on its own with just the clock and date: no rows or dock. Left/Right change the photo; Down, OK or Back
  * go back to the home screen. A small hint shows for a few seconds.
  */
 @Composable
-private fun Showcase(credit: String?, hasPhotos: Boolean, onStep: (Int) -> Unit, onExit: () -> Unit) {
+private fun Showcase(now: LocalDateTime, credit: String?, hasPhotos: Boolean, onStep: (Int) -> Unit, onExit: () -> Unit) {
     val focus = remember { FocusRequester() }
     var hintShown by remember { mutableStateOf(true) }
     val hintAlpha by animateFloatAsState(if (hintShown) 1f else 0f, tween(800), label = "hint")
@@ -431,6 +433,12 @@ private fun Showcase(credit: String?, hasPhotos: Boolean, onStep: (Int) -> Unit,
         delay(4000)
         hintShown = false
     }
+    // A light shade behind the clock only, so it stays readable on bright photos.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(0f to Color(0x6605070C), 0.3f to Color.Transparent))
+    )
     Box(
         Modifier
             .fillMaxSize()
@@ -456,6 +464,7 @@ private fun Showcase(credit: String?, hasPhotos: Boolean, onStep: (Int) -> Unit,
             .focusable()
             .padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp),
     ) {
+        Clock(now, Modifier.align(Alignment.TopStart))
         if (hasPhotos) {
             BasicText(
                 text = "◀ ▶  Change photo     ▼  Back to home",
