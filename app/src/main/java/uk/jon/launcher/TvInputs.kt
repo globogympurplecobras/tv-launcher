@@ -29,25 +29,32 @@ object TvInputs {
     /** TCL's screen mirroring (Miracast) receiver, switched off by default in the TCL debloat. */
     const val TCL_MIRRORING = "com.tcl.miracast"
 
-    private val wanted = setOf(
-        TvInputInfo.TYPE_HDMI, TvInputInfo.TYPE_TUNER, TvInputInfo.TYPE_COMPOSITE,
-        TvInputInfo.TYPE_COMPONENT, TvInputInfo.TYPE_SCART, TvInputInfo.TYPE_VGA,
-    )
-
+    /**
+     * Only the TV's own sockets and aerial tuner: Android names those "<service>/HW<number>". That leaves
+     * out apps that register as "inputs" (Google TV's Play Movies, AirPlay, TCL's streaming channels),
+     * devices found over HDMI-CEC ("/HDMI…", shown under their socket instead), and AV/SCART.
+     * Jon's choice (16 Dec): Freeview first, then HDMI 1–4 in socket order, with the TV's own names
+     * (e.g. "PS5", "Roku" set in the TV's input settings).
+     */
     fun load(context: Context): List<TvSource> = runCatching {
         val manager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager ?: return emptyList()
-        manager.tvInputList
-            // Devices plugged into an HDMI socket (via HDMI-CEC) show as children of that socket: keep the sockets.
-            .filter { it.parentId == null && it.type in wanted && !it.isHidden(context) }
-            .map { info ->
-                val custom = info.loadCustomLabel(context)?.toString()?.takeIf { it.isNotBlank() }
-                val label = custom ?: if (info.type == TvInputInfo.TYPE_TUNER) "Freeview"
-                else info.loadLabel(context)?.toString()?.takeIf { it.isNotBlank() } ?: "Input"
-                TvSource(info.id, label, info.type)
-            }
-            // Freeview first, then HDMI 1, 2, 3…, then the rest.
-            .sortedWith(compareBy<TvSource>({ if (it.isTuner) 0 else if (it.type == TvInputInfo.TYPE_HDMI) 1 else 2 }, { it.label }))
+        val sockets = manager.tvInputList.filter {
+            it.parentId == null && hwNumber(it.id) != null && !it.isHidden(context) &&
+                (it.type == TvInputInfo.TYPE_TUNER || it.type == TvInputInfo.TYPE_HDMI)
+        }
+        val tuner = sockets.filter { it.type == TvInputInfo.TYPE_TUNER }.minByOrNull { hwNumber(it.id) ?: Long.MAX_VALUE }
+        val hdmi = sockets.filter { it.type == TvInputInfo.TYPE_HDMI }.sortedBy { hwNumber(it.id) }
+        listOfNotNull(tuner).plus(hdmi).map { info ->
+            val custom = info.loadCustomLabel(context)?.toString()?.takeIf { it.isNotBlank() }
+            val label = custom ?: if (info.type == TvInputInfo.TYPE_TUNER) "Freeview"
+            else info.loadLabel(context)?.toString()?.takeIf { it.isNotBlank() } ?: "HDMI"
+            TvSource(info.id, label, info.type)
+        }
     }.onFailure { Log.w(TAG, "Could not list TV inputs", it) }.getOrDefault(emptyList())
+
+    // The hardware number at the end of a socket's input id (…/HW1413744128); these go up with the
+    // HDMI port number on the TCL. Null for app-provided inputs.
+    private fun hwNumber(id: String): Long? = Regex("/HW(\\d+)$").find(id)?.groupValues?.get(1)?.toLongOrNull()
 
     /** Switches the TV to [source]: the standard "watch this input" request, then TCL's Live TV app as a fallback. */
     fun open(context: Context, source: TvSource): Boolean {
