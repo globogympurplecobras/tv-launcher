@@ -145,9 +145,14 @@ class PhotoDream : DreamService() {
         }
     }
 
-    /** Shuffled photos for this time of day; if there are fewer than 6, the rest are mixed in too. */
+    /**
+     * Shuffled photos for this time of day from the wallpaper theme's set (Landscapes while festive photos
+     * are still downloading); if there are fewer than 6, the rest of that set is mixed in too.
+     */
     private fun playlist(phase: Phase): List<Pair<File, CachedPhoto>> {
-        fun forPhase(p: Phase) = UnsplashWallpapers.cached(this, p).map { UnsplashWallpapers.photoFile(this, p, it) to it }
+        val wanted = Prefs.wallpaperTheme(this).setFor(java.time.LocalDate.now())
+        val set = UnsplashWallpapers.shownSet(this, wanted, phase)
+        fun forPhase(p: Phase) = UnsplashWallpapers.cached(this, set, p).map { UnsplashWallpapers.photoFile(this, set, p, it) to it }
         val main = forPhase(phase).shuffled()
         if (main.size >= 6) return main
         return main + Phase.entries.filter { it != phase }.flatMap { forPhase(it) }.shuffled()

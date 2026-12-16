@@ -39,6 +39,13 @@ private val SettingWidth = 520.dp
 @Composable
 fun SettingsScreen(
     nightMode: NightMode,
+    wallpaperTheme: WallpaperTheme,
+    onWallpaperTheme: (WallpaperTheme) -> Unit,
+    // TCL only (null elsewhere): screen mirroring on/off; OK opens Android's page to switch it.
+    mirroring: Boolean?,
+    onMirroring: () -> Unit,
+    // Whether the Home button override (option B) is switched on for this device.
+    homeOverride: Boolean,
     rowOrder: List<HomeRow>,
     rowsOff: Set<String>,
     rowTitle: (HomeRow) -> String,
@@ -103,6 +110,30 @@ fun SettingsScreen(
                 onNightMode(all[(all.indexOf(nightMode) + 1) % all.size])
             },
         )
+        SettingItem(
+            title = "Wallpaper",
+            value = wallpaperTheme.label,
+            hint = "OK to change · screensaver follows",
+            onClick = {
+                val all = WallpaperTheme.entries
+                onWallpaperTheme(all[(all.indexOf(wallpaperTheme) + 1) % all.size])
+            },
+        )
+        if (mirroring != null) {
+            SettingItem(
+                title = "Screen mirroring",
+                value = if (mirroring) "On" else "Off",
+                hint = "OK, then Enable or Disable",
+                onClick = onMirroring,
+            )
+        }
+        if (homeOverride) {
+            BasicText(
+                "Home button: opens TV Launcher (Google TV's home stays installed for its Settings panel).",
+                modifier = Modifier.width(SettingWidth).padding(horizontal = 18.dp),
+                style = TextStyle(color = Color(0x99FFFFFF), fontSize = 12.sp),
+            )
+        }
 
         Spacer(Modifier.height(10.dp))
         SectionTitle("Home screen rows")

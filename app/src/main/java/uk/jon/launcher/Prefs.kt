@@ -65,6 +65,14 @@ object Prefs {
         prefs(context).edit().putString("wp_order_$phase", ids.joinToString(",")).apply()
     }
 
+    /** Wallpaper theme (Settings → Wallpaper). */
+    fun wallpaperTheme(context: Context): WallpaperTheme =
+        runCatching { WallpaperTheme.valueOf(prefs(context).getString("wallpaper_theme", null) ?: "LANDSCAPES") }.getOrDefault(WallpaperTheme.LANDSCAPES)
+
+    fun setWallpaperTheme(context: Context, theme: WallpaperTheme) {
+        prefs(context).edit().putString("wallpaper_theme", theme.name).apply()
+    }
+
     /** Night mode: automatic (from dusk until dawn), always on, or off. */
     fun nightMode(context: Context): NightMode =
         runCatching { NightMode.valueOf(prefs(context).getString("night_mode", null) ?: "AUTO") }.getOrDefault(NightMode.AUTO)

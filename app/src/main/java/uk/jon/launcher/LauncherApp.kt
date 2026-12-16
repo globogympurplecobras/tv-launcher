@@ -92,6 +92,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var searchResults by remember { mutableStateOf<List<TrendingItem>>(emptyList()) }
     var searchState by remember { mutableStateOf(SearchState.IDLE) }
     var nightMode by remember { mutableStateOf(Prefs.nightMode(context)) }
+    var wallpaperTheme by remember { mutableStateOf(Prefs.wallpaperTheme(context)) }
     var rowsOff by remember { mutableStateOf(Prefs.rowsOff(context)) }
     var weather by remember { mutableStateOf(WeatherService.cached(context)) }
     val version = remember { AppRepository.versionName(context) }
@@ -124,8 +125,14 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     val stremioLinked = remember(keyTick) { Prefs.stremioKey(context) != null }
     val tmdbLinked = remember(keyTick) { Prefs.tmdbKey(context) != null }
 
+    // TV inputs (TCL: HDMI 1–3, Freeview) and screen mirroring's on/off state; read again on every return,
+    // e.g. after switching mirroring on or off on Android's app info page.
+    var inputs by remember { mutableStateOf<List<TvSource>>(emptyList()) }
+    var mirroring by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(resumeTick) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
+        inputs = withContext(Dispatchers.IO) { TvInputs.load(context) }
+        mirroring = withContext(Dispatchers.IO) { TvInputs.mirroringEnabled(context) }
     }
     // Nothing open on top of the home screen (no details page, grid, picker or wallpaper view).
     fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null && !showSettings && !showSearch
@@ -256,6 +263,9 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     }
 
     val phase = phaseFor(now)
+    // Which photo set the theme wants today (Seasonal auto switches on 1 December and back on 1 January).
+    val wantedSet = wallpaperTheme.setFor(now.toLocalDate())
+    val latestWantedSet by rememberUpdatedState(wantedSet)
     var background by remember { mutableStateOf(Background(phase, null, null, null)) }
     // Crossfade length: slow for the automatic change, quick when changed with the remote.
     var fadeMs by remember { mutableIntStateOf(2000) }
@@ -267,25 +277,26 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     // device). When [starting], keeps the last photo if it was shown under 30 minutes ago, so a
     // restart carries on where it was.
     suspend fun showPhoto(p: Phase, delta: Int, starting: Boolean, fade: Int): Boolean {
-        val photos = withContext(Dispatchers.IO) { UnsplashWallpapers.cached(context, p) }
+        val set = withContext(Dispatchers.IO) { UnsplashWallpapers.shownSet(context, latestWantedSet, p) }
+        val photos = withContext(Dispatchers.IO) { UnsplashWallpapers.cached(context, set, p) }
         if (photos.isEmpty()) {
             if (background.phase != p) background = Background(p, null, null, null)
             return false
         }
-        val (lastId, lastAt) = Prefs.lastWallpaper(context, p.name)
+        val (lastId, lastAt) = Prefs.lastWallpaper(context, set.key(p))
         val last = photos.firstOrNull { it.id == lastId }
         val keep = starting && last != null && System.currentTimeMillis() - lastAt < 30L * 60 * 1000
         val pick = if (keep && last != null) last else withContext(Dispatchers.IO) {
-            UnsplashWallpapers.step(context, p, photos, lastId, delta)
+            UnsplashWallpapers.step(context, set, p, photos, lastId, delta)
         }
         if (background.photoId == pick.id && background.photo != null) return true
         val image = withContext(Dispatchers.IO) {
-            UnsplashWallpapers.decode(UnsplashWallpapers.photoFile(context, p, pick))
+            UnsplashWallpapers.decode(UnsplashWallpapers.photoFile(context, set, p, pick))
         } ?: return false
         fadeMs = fade
         background = Background(p, pick.id, image, "Photo by ${pick.author} on Unsplash")
-        if (!keep) Prefs.setLastWallpaper(context, p.name, pick.id)
-        withContext(Dispatchers.IO) { UnsplashWallpapers.trackUse(context, p, pick) }
+        if (!keep) Prefs.setLastWallpaper(context, set.key(p), pick.id)
+        withContext(Dispatchers.IO) { UnsplashWallpapers.trackUse(context, set, p, pick) }
         return true
     }
 
@@ -300,18 +311,32 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     // Wallpaper: show a saved photo for this time of day straight away, fetch new ones in the
     // background, then change photo every 30 minutes. Restarts when the time of day changes, a new
     // Unsplash key arrives or the photo is changed with the remote.
-    LaunchedEffect(phase, keyTick, wallpaperTick) {
+    // A theme change (or Seasonal switching over) also restarts it: the new set shows at once if it has
+    // photos, otherwise Landscapes stays up until the first festive photos have downloaded.
+    LaunchedEffect(phase, keyTick, wallpaperTick, wantedSet) {
         val shown = showPhoto(phase, 1, starting = true, fade = 2000)
+        val showingWanted = withContext(Dispatchers.IO) { UnsplashWallpapers.shownSet(context, wantedSet, phase) == wantedSet }
         val arrived = withContext(Dispatchers.IO) {
-            runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) }.getOrDefault(false)
+            runCatching { UnsplashWallpapers.refreshIfNeeded(context, wantedSet, phase) }.getOrDefault(false)
         }
-        if (arrived && !shown) showPhoto(phase, 1, starting = true, fade = 2000)
+        if (arrived && (!shown || !showingWanted)) showPhoto(phase, 1, starting = false, fade = 2000)
         while (true) {
             delay(30L * 60 * 1000)
-            withContext(Dispatchers.IO) { runCatching { UnsplashWallpapers.refreshIfNeeded(context, phase) } }
+            withContext(Dispatchers.IO) { runCatching { UnsplashWallpapers.refreshIfNeeded(context, wantedSet, phase) } }
             showPhoto(phase, 1, starting = false, fade = 2000)
         }
     }
+
+    // Start-up splash: the wallpaper and clock show first, then the rows and dock fade in once the photo
+    // is up (or after 1.2s without one). Covers Google TV's home on a cold start (option B).
+    var introDone by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val start = System.currentTimeMillis()
+        while (background.photo == null && System.currentTimeMillis() - start < 1200) delay(50)
+        delay(400)
+        introDone = true
+    }
+    val contentAlpha by animateFloatAsState(if (introDone) 1f else 0f, tween(700), label = "intro")
 
     val scrim by animateFloatAsState(if (showcase) 0f else 1f, tween(600), label = "scrim")
     val night = nightActive(nightMode, phase)
@@ -364,6 +389,14 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         } else if (showSettings) {
             SettingsScreen(
                 nightMode = nightMode,
+                wallpaperTheme = wallpaperTheme,
+                mirroring = mirroring,
+                onMirroring = { TvInputs.openMirroringSettings(context) },
+                homeOverride = HomeKeyService.isEnabled(context),
+                onWallpaperTheme = {
+                    wallpaperTheme = it
+                    Prefs.setWallpaperTheme(context, it)
+                },
                 rowOrder = rowOrder,
                 rowsOff = rowsOff,
                 rowTitle = { rowTitle(it) },
@@ -534,6 +567,9 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 },
                 onSettings = { showSettings = true },
                 onSwapDockSlot = { swapSlot = it },
+                inputs = inputs,
+                onInput = { TvInputs.open(context, it) },
+                contentAlpha = contentAlpha,
             )
         }
     }

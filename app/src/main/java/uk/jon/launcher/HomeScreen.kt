@@ -151,6 +151,11 @@ fun HomeScreen(
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     onSwapDockSlot: (Int) -> Unit,
+    // TV inputs (HDMI, Freeview…) shown under the apps in the shelf; empty on boxes with none.
+    inputs: List<TvSource> = emptyList(),
+    onInput: (TvSource) -> Unit = {},
+    // 0..1: fades the rows and dock in after start-up (the wallpaper and clock show first).
+    contentAlpha: Float = 1f,
 ) {
     // Each dock slot with its app, or null if that app isn't installed any more (shown as "+ Add app",
     // once the app list has loaded, so the slot can still be filled).
@@ -205,7 +210,7 @@ fun HomeScreen(
             modifier = Modifier
                 .padding(top = ContinueTop, bottom = DockReserve)
                 .fillMaxSize()
-                .graphicsLayer { alpha = rowsAlpha }
+                .graphicsLayer { alpha = rowsAlpha * contentAlpha }
                 .verticalScroll(rowsScroll),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -380,13 +385,13 @@ fun HomeScreen(
             Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = 6.dp)
-                .graphicsLayer { alpha = 1f - dockAlpha }
+                .graphicsLayer { alpha = (1f - dockAlpha) * contentAlpha }
         )
 
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .graphicsLayer { alpha = dockAlpha }
+                .graphicsLayer { alpha = dockAlpha * contentAlpha }
                 .then(
                     if (dockFocused) Modifier
                         .offset(x = (-12).dp, y = 14.dp)
@@ -457,6 +462,24 @@ fun HomeScreen(
                     onClick = onSettings,
                     badge = updateReady != null,
                 )
+            }
+            if (dockFocused && inputs.isNotEmpty()) {
+                BasicText(
+                    "TV inputs",
+                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                    style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    inputs.take(7).forEach { source ->
+                        DockItem(
+                            expanded = true,
+                            label = source.label,
+                            app = null,
+                            glyph = if (source.isTuner) DockGlyph.AERIAL else DockGlyph.INPUT,
+                            onClick = { onInput(source) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -747,7 +770,7 @@ private val ShelfTileWidth = 110.dp
 private val ShelfTileHeight = 66.dp
 private val ShelfWidth = 842.dp
 
-private enum class DockGlyph { ADD, SEARCH, ALL_APPS, SETTINGS }
+private enum class DockGlyph { ADD, SEARCH, ALL_APPS, SETTINGS, INPUT, AERIAL }
 
 /**
  * One dock item. Collapsed it's a pill with the app's name; in the opened-out shelf it's a bigger tile
@@ -834,6 +857,16 @@ private fun GlyphIcon(glyph: DockGlyph) {
             Box(Modifier.size(6.dp).background(Color.White, CircleShape))
         }
         DockGlyph.SEARCH -> SearchGlyph(size = 22.dp)
+        // A small screen outline with a plug line under it.
+        DockGlyph.INPUT -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(Modifier.size(26.dp, 17.dp).border(2.5.dp, Color.White, RoundedCornerShape(3.dp)))
+            Box(Modifier.size(10.dp, 2.5.dp).background(Color.White, RoundedCornerShape(1.dp)))
+        }
+        // The same screen with an aerial on top.
+        DockGlyph.AERIAL -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            BasicText("⌃", style = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold))
+            Box(Modifier.size(26.dp, 15.dp).border(2.5.dp, Color.White, RoundedCornerShape(3.dp)))
+        }
         DockGlyph.ADD -> BasicText("+", style = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
     }
 }

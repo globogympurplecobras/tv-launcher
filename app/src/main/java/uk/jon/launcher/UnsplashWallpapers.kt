@@ -24,7 +24,32 @@ data class CachedPhoto(
 )
 
 /**
- * Landscape photos from Unsplash, picked to suit each time of day.
+ * A set of wallpaper photos. Each set keeps its own photos per time of day on the device, so switching
+ * theme doesn't throw away the other set's photos. Landscapes keeps the folders it has always used.
+ */
+enum class WallpaperSet(val folder: String, val keyPrefix: String) {
+    LANDSCAPES("wallpapers", ""),
+    FESTIVE("wallpapers/festive", "FESTIVE_");
+
+    /** Key for this set's per-phase prefs (photo order, last shown). Landscapes keeps the old keys. */
+    fun key(phase: Phase) = keyPrefix + phase.name
+}
+
+/** The theme chosen in Settings. Seasonal auto shows Festive through December, Landscapes the rest of the year. */
+enum class WallpaperTheme(val label: String) {
+    LANDSCAPES("Landscapes"),
+    FESTIVE("Festive"),
+    SEASONAL("Seasonal – festive in December");
+
+    fun setFor(date: java.time.LocalDate): WallpaperSet = when (this) {
+        LANDSCAPES -> WallpaperSet.LANDSCAPES
+        FESTIVE -> WallpaperSet.FESTIVE
+        SEASONAL -> if (date.monthValue == 12) WallpaperSet.FESTIVE else WallpaperSet.LANDSCAPES
+    }
+}
+
+/**
+ * Photos from Unsplash, picked to suit each time of day, in two sets: landscapes and festive.
  *
  * - Asks Unsplash for 10 new photos per time of day at most once a day, using a different search
  *   each time for variety (hourly while fewer than 20 are saved, to fill up quickly). Far below
@@ -42,34 +67,44 @@ object UnsplashWallpapers {
     private const val PER_REQUEST = 10
 
     // Several searches per time of day; one is picked at random for each fetch.
-    private val queries = mapOf(
+    private val landscapeQueries = mapOf(
         Phase.DAWN to listOf("sunrise landscape", "misty morning landscape", "sunrise mountains", "dawn lake", "sunrise coast"),
         Phase.DAY to listOf("mountain lake landscape", "alpine valley", "coastline landscape", "green hills landscape", "forest landscape", "lake district", "scottish highlands"),
         Phase.DUSK to listOf("sunset landscape", "golden hour landscape", "sunset mountains", "sunset sea", "dusk countryside"),
         Phase.NIGHT to listOf("night sky landscape", "milky way landscape", "starry night mountains", "aurora landscape", "moonlit landscape"),
     )
 
-    private fun phaseDir(context: Context, phase: Phase): File =
-        File(context.filesDir, "wallpapers/${phase.name.lowercase()}").apply { mkdirs() }
+    // Festive: snowy villages and frosty countryside by day, Christmas lights after dark.
+    private val festiveQueries = mapOf(
+        Phase.DAWN to listOf("snowy sunrise village", "frosty morning countryside", "winter sunrise snow", "snowy cottage morning"),
+        Phase.DAY to listOf("snowy village", "snowy alpine village", "winter village", "snowy cottage", "snow covered village church"),
+        Phase.DUSK to listOf("christmas village dusk", "snowy town twilight", "christmas market evening", "winter village lights"),
+        Phase.NIGHT to listOf("christmas lights night", "christmas market night", "snowy village night lights", "christmas street lights", "christmas tree lights town"),
+    )
 
-    fun photoFile(context: Context, phase: Phase, photo: CachedPhoto): File =
-        File(phaseDir(context, phase), "${photo.id}.jpg")
+    private fun queriesFor(set: WallpaperSet) = if (set == WallpaperSet.FESTIVE) festiveQueries else landscapeQueries
 
-    /** Photos already on the device for this time of day (only ones whose image file exists). */
-    fun cached(context: Context, phase: Phase): List<CachedPhoto> =
-        readIndex(phaseDir(context, phase)).filter { photoFile(context, phase, it).exists() }
+    private fun phaseDir(context: Context, set: WallpaperSet, phase: Phase): File =
+        File(context.filesDir, "${set.folder}/${phase.name.lowercase()}").apply { mkdirs() }
 
-    /** Fetches new photos if none were fetched for this time of day in the last day. Returns true if new ones arrived. */
-    fun refreshIfNeeded(context: Context, phase: Phase): Boolean {
+    fun photoFile(context: Context, set: WallpaperSet, phase: Phase, photo: CachedPhoto): File =
+        File(phaseDir(context, set, phase), "${photo.id}.jpg")
+
+    /** Photos already on the device for this set and time of day (only ones whose image file exists). */
+    fun cached(context: Context, set: WallpaperSet, phase: Phase): List<CachedPhoto> =
+        readIndex(phaseDir(context, set, phase)).filter { photoFile(context, set, phase, it).exists() }
+
+    /** Fetches new photos if none were fetched for this set and time of day in the last day. Returns true if new ones arrived. */
+    fun refreshIfNeeded(context: Context, set: WallpaperSet, phase: Phase): Boolean {
         val key = Prefs.unsplashKey(context) ?: return false
-        val dir = phaseDir(context, phase)
+        val dir = phaseDir(context, set, phase)
         val index = readIndex(dir)
         val newest = index.maxOfOrNull { it.fetchedAt } ?: 0L
         val now = System.currentTimeMillis()
         val gap = if (index.size < FILL_TO) HOUR_MS else DAY_MS
         if (now - newest < gap) return false
 
-        val query = URLEncoder.encode(queries.getValue(phase).random(), "UTF-8")
+        val query = URLEncoder.encode(queriesFor(set).getValue(phase).random(), "UTF-8")
         val body = httpGet(
             "https://api.unsplash.com/photos/random?count=$PER_REQUEST&orientation=landscape&content_filter=high&query=$query",
             key,
@@ -92,7 +127,7 @@ object UnsplashWallpapers {
             val file = File(dir, "$id.jpg")
             if (!file.exists()) {
                 val separator = if (raw.contains('?')) "&" else "?"
-                val ok = runCatching { download("$raw${separator}w=1920&h=1080&fit=crop&q=80&fm=jpg", file) }
+                val ok = runCatching { download("$raw${separator}w=1920&h=1080&fit=crop&q=90&fm=jpg", file) }
                     .onFailure { Log.w(TAG, "Download failed for $id", it) }
                     .isSuccess
                 if (!ok) continue
@@ -113,9 +148,9 @@ object UnsplashWallpapers {
      * shuffled order. Going past the end reshuffles (never repeating the photo just shown); newly
      * downloaded photos are slotted in at random points still to come. [photos] must not be empty.
      */
-    fun step(context: Context, phase: Phase, photos: List<CachedPhoto>, currentId: String?, delta: Int): CachedPhoto {
+    fun step(context: Context, set: WallpaperSet, phase: Phase, photos: List<CachedPhoto>, currentId: String?, delta: Int): CachedPhoto {
         val byId = photos.associateBy { it.id }
-        val order = Prefs.wallpaperOrder(context, phase.name).filter { it in byId }.toMutableList()
+        val order = Prefs.wallpaperOrder(context, set.key(phase)).filter { it in byId }.toMutableList()
         if (order.isEmpty()) {
             order += photos.map { it.id }.shuffled()
         } else {
@@ -138,30 +173,45 @@ object UnsplashWallpapers {
             target < 0 -> order.last()
             else -> order[target]
         }
-        Prefs.setWallpaperOrder(context, phase.name, order)
+        Prefs.setWallpaperOrder(context, set.key(phase), order)
         return byId.getValue(pickId)
     }
 
     /** Lets Unsplash count a use of the photo (required by their guidelines). Safe to call repeatedly. */
-    fun trackUse(context: Context, phase: Phase, photo: CachedPhoto) {
+    fun trackUse(context: Context, set: WallpaperSet, phase: Phase, photo: CachedPhoto) {
         if (photo.tracked || photo.downloadLocation.isBlank()) return
         val key = Prefs.unsplashKey(context) ?: return
         runCatching { httpGet(photo.downloadLocation, key) }
             .onSuccess {
-                val dir = phaseDir(context, phase)
+                val dir = phaseDir(context, set, phase)
                 writeIndex(dir, readIndex(dir).map { if (it.id == photo.id) it.copy(tracked = true) else it })
             }
             .onFailure { Log.w(TAG, "Could not report use of ${photo.id}", it) }
     }
 
-    /** Loads a saved photo at about screen size, to keep memory use low on 2GB devices. */
+    /**
+     * Loads a saved photo at full quality. Photos are saved at 1920×1080 (the TV's UI resolution), so
+     * they're never scaled down; only an unexpectedly huge file would be.
+     */
     fun decode(file: File, reqWidth: Int = 1920, reqHeight: Int = 1080): ImageBitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= reqWidth && bounds.outHeight / (sample * 2) >= reqHeight) sample *= 2
-        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+            inScaled = false
+        }
+        BitmapFactory.decodeFile(file.path, options)?.asImageBitmap()
     }.getOrNull()
+
+    /**
+     * The set to show for [phase]: the theme's set, or Landscapes while the festive photos are still
+     * downloading (so the screen never drops to the drawn landscape when switching).
+     */
+    fun shownSet(context: Context, wanted: WallpaperSet, phase: Phase): WallpaperSet =
+        if (wanted != WallpaperSet.LANDSCAPES && cached(context, wanted, phase).isEmpty()) WallpaperSet.LANDSCAPES else wanted
 
     // --- storage ---
 

@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">TV Launcher</string>
     <string name="dream_name">Unsplash photos</string>
+    <string name="home_service_name">TV Launcher Home button</string>
+    <string name="home_service_description">Makes the remote\'s Home button open TV Launcher instead of Google TV\'s home. It only watches the Home button and which home screen opens; it never reads what\'s on screen.</string>
 </resources>
