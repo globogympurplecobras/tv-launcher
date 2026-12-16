@@ -11,6 +11,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -327,16 +330,13 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         }
     }
 
-    // Start-up splash: the wallpaper and clock show first, then the rows and dock fade in once the photo
-    // is up (or after 1.2s without one). Covers Google TV's home on a cold start (option B).
-    var introDone by remember { mutableStateOf(false) }
+    // Start-up splash 2B (Splash.kt): plays once when the launcher starts (TV start-up / after an update).
+    // splashT is read only inside draw/layer callbacks, so the screen isn't recomposed every frame.
+    val splashT = remember { mutableFloatStateOf(if (SplashTimeline.shouldPlay()) 0f else SplashTimeline.END) }
+    val splashing by remember { derivedStateOf { splashT.floatValue < SplashTimeline.END } }
     LaunchedEffect(Unit) {
-        val start = System.currentTimeMillis()
-        while (background.photo == null && System.currentTimeMillis() - start < 1200) delay(50)
-        delay(400)
-        introDone = true
+        if (splashT.floatValue < SplashTimeline.END) SplashTimeline.run(splashT) { background.photo != null }
     }
-    val contentAlpha by animateFloatAsState(if (introDone) 1f else 0f, tween(700), label = "intro")
 
     val scrim by animateFloatAsState(if (showcase) 0f else 1f, tween(600), label = "scrim")
     val night = nightActive(nightMode, phase)
@@ -362,8 +362,28 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Crossfade(targetState = background, animationSpec = tween(fadeMs), label = "wallpaper") { bg ->
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            // Any remote button during the splash skips straight to the home screen.
+            .onPreviewKeyEvent {
+                if (splashing) {
+                    splashT.floatValue = SplashTimeline.END
+                    true
+                } else false
+            }
+    ) {
+        Crossfade(
+            targetState = background,
+            animationSpec = tween(fadeMs),
+            label = "wallpaper",
+            modifier = Modifier.graphicsLayer {
+                val s = SplashTimeline.wallpaperScale(splashT.floatValue)
+                scaleX = s
+                scaleY = s
+            },
+        ) { bg ->
             val photo = bg.photo
             if (photo != null) PhotoWallpaper(photo, scrim = scrim) else LandscapeWallpaper(bg.phase, scrim = scrim)
         }
@@ -569,9 +589,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 onSwapDockSlot = { swapSlot = it },
                 inputs = inputs,
                 onInput = { TvInputs.open(context, it) },
-                contentAlpha = contentAlpha,
+                contentAlpha = { SplashTimeline.content(splashT.floatValue) },
+                clockAlpha = { SplashTimeline.handover(splashT.floatValue) },
             )
         }
+        // Start-up splash on top of everything; gone once it has played.
+        if (splashing) SplashOverlay(t = { splashT.floatValue }, now = now)
     }
 }
 

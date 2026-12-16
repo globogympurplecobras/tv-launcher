@@ -67,7 +67,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
+val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val DateFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
 val SoftShadow = Shadow(Color(0x59000000), Offset(0f, 2f), 12f)
 val CardText = Color(0xFFD5DAE3)
@@ -154,8 +154,9 @@ fun HomeScreen(
     // TV inputs (HDMI, Freeview…) shown under the apps in the shelf; empty on boxes with none.
     inputs: List<TvSource> = emptyList(),
     onInput: (TvSource) -> Unit = {},
-    // 0..1: fades the rows and dock in after start-up (the wallpaper and clock show first).
-    contentAlpha: Float = 1f,
+    // 0..1, read while drawing: the start-up splash slides the rows and dock up and in, and fades the clock in.
+    contentAlpha: () -> Float = { 1f },
+    clockAlpha: () -> Float = { 1f },
 ) {
     // Each dock slot with its app, or null if that app isn't installed any more (shown as "+ Add app",
     // once the app list has loaded, so the slot can still be filled).
@@ -199,7 +200,7 @@ fun HomeScreen(
 
     // Margins keep everything inside the TV/projector "safe area".
     Box(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 33.dp, bottom = 36.dp)) {
-        Clock(now, weather, night, Modifier.align(Alignment.TopStart))
+        Clock(now, weather, night, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = clockAlpha() })
 
         // The rows sit in one column between the clock and the dock. It only scrolls when focus moves to
         // another row (that row slides to the top); moving left/right never moves it up or down.
@@ -210,7 +211,11 @@ fun HomeScreen(
             modifier = Modifier
                 .padding(top = ContinueTop, bottom = DockReserve)
                 .fillMaxSize()
-                .graphicsLayer { alpha = rowsAlpha * contentAlpha }
+                .graphicsLayer {
+                    val c = contentAlpha()
+                    alpha = rowsAlpha * c
+                    translationY = (1f - c) * 24.dp.toPx()
+                }
                 .verticalScroll(rowsScroll),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -385,13 +390,17 @@ fun HomeScreen(
             Modifier
                 .align(Alignment.BottomStart)
                 .padding(bottom = 6.dp)
-                .graphicsLayer { alpha = (1f - dockAlpha) * contentAlpha }
+                .graphicsLayer { alpha = (1f - dockAlpha) * contentAlpha() }
         )
 
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .graphicsLayer { alpha = dockAlpha * contentAlpha }
+                .graphicsLayer {
+                    val c = contentAlpha()
+                    alpha = dockAlpha * c
+                    translationY = (1f - c) * 24.dp.toPx()
+                }
                 .then(
                     if (dockFocused) Modifier
                         .offset(x = (-12).dp, y = 14.dp)
