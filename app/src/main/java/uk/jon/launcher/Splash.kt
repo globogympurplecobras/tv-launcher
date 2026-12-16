@@ -62,6 +62,23 @@ object SplashTimeline {
 
     fun shouldPlay(): Boolean = !played
 
+    /**
+     * Waits (up to 20s) until Android's boot animation has stopped, read from the system property
+     * init.svc.bootanim. If the property can't be read, returns straight away.
+     */
+    suspend fun awaitBootAnimationGone() {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < 20_000) {
+            val state = runCatching {
+                val p = ProcessBuilder("/system/bin/getprop", "init.svc.bootanim").redirectErrorStream(true).start()
+                p.inputStream.bufferedReader().use { it.readText() }.trim().also { p.waitFor() }
+            }.getOrDefault("")
+            android.util.Log.i("Splash", "bootanim: '$state'")
+            if (state != "running") return
+            kotlinx.coroutines.delay(250)
+        }
+    }
+
     /** Runs the clock in [t] from 0 to [END]; waits at 1.4s until [photoReady] (max 1.2s). */
     suspend fun run(t: MutableFloatState, photoReady: () -> Boolean) {
         played = true

@@ -348,9 +348,18 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(Unit) {
         if (splashT.floatValue < SplashTimeline.END) {
+            val t0 = android.os.SystemClock.elapsedRealtime()
             withTimeoutOrNull(10_000) { snapshotFlow { windowInfo.isWindowFocused }.first { it } }
-            delay(600)
+            android.util.Log.i("Splash", "window focused ${android.os.SystemClock.elapsedRealtime() - t0}ms, uptime ${t0 / 1000}s")
+            // Just after the TV starts: also wait for Android's boot animation to finish (it can cover us
+            // for a while after we have focus), then a little longer for the screen to settle.
+            if (t0 < 3 * 60_000L) {
+                withContext(Dispatchers.IO) { SplashTimeline.awaitBootAnimationGone() }
+                android.util.Log.i("Splash", "boot animation gone ${android.os.SystemClock.elapsedRealtime() - t0}ms")
+                delay(1_200)
+            } else delay(600)
             withTimeoutOrNull(1_500) { snapshotFlow { background.photo != null }.first { it } }
+            android.util.Log.i("Splash", "playing ${android.os.SystemClock.elapsedRealtime() - t0}ms")
             SplashTimeline.run(splashT) { background.photo != null }
         }
     }
