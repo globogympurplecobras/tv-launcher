@@ -154,6 +154,9 @@ fun HomeScreen(
     // TV inputs (HDMI, Freeview…) shown under the apps in the shelf; empty on boxes with none.
     inputs: List<TvSource> = emptyList(),
     onInput: (TvSource) -> Unit = {},
+    // Shortcuts to the TV's own settings screens (Picture, Sound…), shown under the inputs on TVs.
+    quickSettings: List<QuickSetting> = emptyList(),
+    onQuickSetting: (QuickSetting) -> Unit = {},
     // 0..1, read while drawing: the start-up splash slides the rows and dock up and in, and fades the clock in.
     contentAlpha: () -> Float = { 1f },
     clockAlpha: () -> Float = { 1f },
@@ -489,6 +492,25 @@ fun HomeScreen(
                         )
                     }
                 }
+                if (quickSettings.isNotEmpty()) {
+                    BasicText(
+                        "Settings",
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                        style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        quickSettings.take(7).forEach { q ->
+                            DockItem(
+                                expanded = true,
+                                label = q.label,
+                                app = null,
+                                glyph = null,
+                                quickIcon = q.icon,
+                                onClick = { onQuickSetting(q) },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -795,6 +817,7 @@ private fun DockItem(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     badge: Boolean = false,
+    quickIcon: QuickIcon? = null,
 ) {
     FocusSurface(
         onClick = onClick,
@@ -824,6 +847,8 @@ private fun DockItem(
                 val icon = app?.icon
                 if (icon != null) {
                     Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(28.dp))
+                } else if (quickIcon != null) {
+                    QuickGlyph(quickIcon)
                 } else if (glyph != null) {
                     Box {
                         GlyphIcon(glyph)

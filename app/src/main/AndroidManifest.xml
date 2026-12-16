@@ -28,6 +28,13 @@
         <intent>
             <action android:name="android.media.tv.TvInputService" />
         </intent>
+        <!-- Settings row: the TV's own settings screens. -->
+        <intent><action android:name="android.settings.DISPLAY_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.SOUND_SETTINGS" /></intent>
+        <intent><action android:name="android.settings.WIFI_SETTINGS" /></intent>
+        <intent><action android:name="tcl.intent.action.LISTEN_ALONE" /></intent>
+        <intent><action android:name="com.android.tv.settings.ACCESSORIES_CONNECTED_DEVICES" /></intent>
+        <intent><action android:name="com.android.tv.settings.SLEEP_TIMER" /></intent>
         <package android:name="com.tcl.tv" />
         <package android:name="com.tcl.tvinput" />
         <package android:name="com.tcl.miracast" />

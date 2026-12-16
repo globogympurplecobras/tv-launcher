@@ -136,9 +136,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     // e.g. after switching mirroring on or off on Android's app info page.
     var inputs by remember { mutableStateOf<List<TvSource>>(emptyList()) }
     var mirroring by remember { mutableStateOf<Boolean?>(null) }
+    var quickSettings by remember { mutableStateOf<List<QuickSetting>>(emptyList()) }
     LaunchedEffect(resumeTick) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
         inputs = withContext(Dispatchers.IO) { TvInputs.load(context) }
+        // The Settings row only on TVs (devices with inputs); boxes keep the Settings tile alone.
+        quickSettings = if (inputs.isEmpty()) emptyList() else withContext(Dispatchers.IO) { QuickSettings.load(context) }
         mirroring = withContext(Dispatchers.IO) { TvInputs.mirroringEnabled(context) }
     }
     // Nothing open on top of the home screen (no details page, grid, picker or wallpaper view).
@@ -603,6 +606,8 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 onSwapDockSlot = { swapSlot = it },
                 inputs = inputs,
                 onInput = { TvInputs.open(context, it) },
+                quickSettings = quickSettings,
+                onQuickSetting = { QuickSettings.open(context, it) },
                 contentAlpha = { SplashTimeline.content(splashT.floatValue) },
                 clockAlpha = { SplashTimeline.handover(splashT.floatValue) },
             )
