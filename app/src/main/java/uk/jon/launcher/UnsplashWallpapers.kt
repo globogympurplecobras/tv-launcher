@@ -59,7 +59,6 @@ enum class WallpaperTheme(val label: String) {
  *
  * - Tops up at most once a day per time of day (hourly while fewer than 20 are saved), with a mix of
  *   three searches, four photos each. Far below the 50-an-hour limit of a free key.
- *   the 50-an-hour limit of a free key.
  * - Keeps up to 24 per time of day on the device, so wallpapers still show without internet.
  * - Shows them in a shuffled order, reshuffled each time round ([step]).
  * - Tells Unsplash when a photo is first used, as their API guidelines require.

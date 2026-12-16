@@ -60,6 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 
@@ -335,8 +339,17 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     // splashT is read only inside draw/layer callbacks, so the screen isn't recomposed every frame.
     val splashT = remember { mutableFloatStateOf(if (SplashTimeline.shouldPlay()) 0f else SplashTimeline.END) }
     val splashing by remember { derivedStateOf { splashT.floatValue < SplashTimeline.END } }
+    // At TV start-up the launcher draws its first frames behind Android's boot animation, so the logo
+    // used to play unseen. Wait (on black) until our window is really on screen and the photo is
+    // loaded, then play the whole thing.
+    val windowInfo = LocalWindowInfo.current
     LaunchedEffect(Unit) {
-        if (splashT.floatValue < SplashTimeline.END) SplashTimeline.run(splashT) { background.photo != null }
+        if (splashT.floatValue < SplashTimeline.END) {
+            withTimeoutOrNull(10_000) { snapshotFlow { windowInfo.isWindowFocused }.first { it } }
+            delay(600)
+            withTimeoutOrNull(1_500) { snapshotFlow { background.photo != null }.first { it } }
+            SplashTimeline.run(splashT) { background.photo != null }
+        }
     }
 
     val scrim by animateFloatAsState(if (showcase) 0f else 1f, tween(600), label = "scrim")
