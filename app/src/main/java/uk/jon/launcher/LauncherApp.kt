@@ -316,6 +316,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     // Unsplash key arrives or the photo is changed with the remote.
     // A theme change (or Seasonal switching over) also restarts it: the new set shows at once if it has
     // photos, otherwise Landscapes stays up until the first festive photos have downloaded.
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { UnsplashWallpapers.dropOldFestive(context) } }
     LaunchedEffect(phase, keyTick, wallpaperTick, wantedSet) {
         val shown = showPhoto(phase, 1, starting = true, fade = 2000)
         val showingWanted = withContext(Dispatchers.IO) { UnsplashWallpapers.shownSet(context, wantedSet, phase) == wantedSet }

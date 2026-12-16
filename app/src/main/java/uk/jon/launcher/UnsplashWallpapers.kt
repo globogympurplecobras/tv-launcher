@@ -29,22 +29,26 @@ data class CachedPhoto(
  */
 enum class WallpaperSet(val folder: String, val keyPrefix: String) {
     LANDSCAPES("wallpapers", ""),
-    FESTIVE("wallpapers/festive", "FESTIVE_");
+    // Christmas photos (folder renamed from "festive" in 0.1.25, so the earlier wintry ones are dropped).
+    FESTIVE("wallpapers/christmas", "XMAS_");
 
     /** Key for this set's per-phase prefs (photo order, last shown). Landscapes keeps the old keys. */
     fun key(phase: Phase) = keyPrefix + phase.name
 }
 
-/** The theme chosen in Settings. Seasonal auto shows Festive through December, Landscapes the rest of the year. */
+/**
+ * The theme chosen in Settings. Seasonal shows Christmas from 1 December to 6 January (Twelfth Night),
+ * Landscapes the rest of the year. (Enum names kept so saved settings still work.)
+ */
 enum class WallpaperTheme(val label: String) {
     LANDSCAPES("Landscapes"),
-    FESTIVE("Festive"),
-    SEASONAL("Seasonal – festive in December");
+    FESTIVE("Christmas"),
+    SEASONAL("Seasonal – Christmas 1 Dec to 6 Jan");
 
     fun setFor(date: java.time.LocalDate): WallpaperSet = when (this) {
         LANDSCAPES -> WallpaperSet.LANDSCAPES
         FESTIVE -> WallpaperSet.FESTIVE
-        SEASONAL -> if (date.monthValue == 12) WallpaperSet.FESTIVE else WallpaperSet.LANDSCAPES
+        SEASONAL -> if (date.monthValue == 12 || (date.monthValue == 1 && date.dayOfMonth <= 6)) WallpaperSet.FESTIVE else WallpaperSet.LANDSCAPES
     }
 }
 
@@ -74,13 +78,20 @@ object UnsplashWallpapers {
         Phase.NIGHT to listOf("night sky landscape", "milky way landscape", "starry night mountains", "aurora landscape", "moonlit landscape"),
     )
 
-    // Festive: snowy villages and frosty countryside by day, Christmas lights after dark.
+    // Christmas: every search names Christmas (Unsplash has no seasonal filter, only search words),
+    // snowy Christmas villages and markets by day, Christmas lights after dark.
     private val festiveQueries = mapOf(
-        Phase.DAWN to listOf("snowy sunrise village", "frosty morning countryside", "winter sunrise snow", "snowy cottage morning"),
-        Phase.DAY to listOf("snowy village", "snowy alpine village", "winter village", "snowy cottage", "snow covered village church"),
-        Phase.DUSK to listOf("christmas village dusk", "snowy town twilight", "christmas market evening", "winter village lights"),
-        Phase.NIGHT to listOf("christmas lights night", "christmas market night", "snowy village night lights", "christmas street lights", "christmas tree lights town"),
+        Phase.DAWN to listOf("christmas morning snow", "christmas village snow morning", "christmas tree snow sunrise", "christmas cottage snow"),
+        Phase.DAY to listOf("christmas village snow", "christmas market", "christmas tree snow", "christmas street decorations", "christmas church snow"),
+        Phase.DUSK to listOf("christmas lights dusk", "christmas market evening", "christmas village twilight", "christmas tree lights snow"),
+        Phase.NIGHT to listOf("christmas lights night", "christmas market night", "christmas tree night city", "christmas street lights", "christmas house lights"),
     )
+
+    /** Removes the photos from before 0.1.25's Christmas searches (the old "festive" folder). */
+    fun dropOldFestive(context: Context) {
+        val old = File(context.filesDir, "wallpapers/festive")
+        if (old.exists()) old.deleteRecursively()
+    }
 
     private fun queriesFor(set: WallpaperSet) = if (set == WallpaperSet.FESTIVE) festiveQueries else landscapeQueries
 
