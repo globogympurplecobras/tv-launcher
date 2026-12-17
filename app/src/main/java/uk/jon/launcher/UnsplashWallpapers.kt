@@ -2,6 +2,8 @@ package uk.jon.launcher
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -71,6 +73,9 @@ object UnsplashWallpapers {
     private const val FILL_TO = 20
     private const val SEARCHES_PER_FETCH = 3
     private const val PER_SEARCH = 4
+    // Other times of day with fewer than this are fetched ahead (the screensaver mixes in others below 6).
+    private const val PREFETCH_BELOW = 8
+    private const val RETRY_MS = 5L * 60 * 1000
 
     // Several searches per time of day; one is picked at random for each fetch.
     private val landscapeQueries = mapOf(
@@ -116,7 +121,35 @@ object UnsplashWallpapers {
     fun cached(context: Context, set: WallpaperSet, phase: Phase): List<CachedPhoto> =
         readIndex(phaseDir(context, set, phase)).filter { isCurrent(set, phase, it) && photoFile(context, set, phase, it).exists() }
 
+    /**
+     * Tops up [phase] (the time of day now), then any other time of day in the set that has only a few
+     * photos, so the next time of day already has its own photos when it arrives – even if the
+     * launcher is behind the screensaver or the TV is in standby at the changeover. Returns true if
+     * new photos arrived for [phase].
+     */
+    fun topUp(context: Context, set: WallpaperSet, phase: Phase): Boolean {
+        val arrived = runCatching { refreshIfNeeded(context, set, phase) }.getOrDefault(false)
+        for (other in Phase.entries) {
+            if (other == phase || cached(context, set, other).size >= PREFETCH_BELOW) continue
+            runCatching { refreshIfNeeded(context, set, other) }
+        }
+        return arrived
+    }
+
+    /** True if the device has a working internet connection right now (Wi-Fi can take a while after standby). */
+    private fun online(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(true)
+
+    // When a top-up last failed, per set and time of day, so a failing one is retried after a few
+    // minutes rather than hammering the 50-an-hour key (shared by every box).
+    private val failedAt = mutableMapOf<String, Long>()
+
     /** Fetches new photos if none were fetched for this set and time of day in the last day. Returns true if new ones arrived. */
+    @Synchronized   // the launcher and the screensaver can both ask at once
     fun refreshIfNeeded(context: Context, set: WallpaperSet, phase: Phase): Boolean {
         val key = Prefs.unsplashKey(context) ?: return false
         val dir = phaseDir(context, set, phase)
@@ -126,6 +159,16 @@ object UnsplashWallpapers {
         val now = System.currentTimeMillis()
         val gap = if (index.size < FILL_TO) HOUR_MS else DAY_MS
         if (now - newest < gap) return false
+        if (now - (failedAt[set.key(phase)] ?: 0L) < RETRY_MS) return false
+        // No internet yet (e.g. just woken from standby): don't use up requests, try again on the next check.
+        if (!online(context)) return false
+        val result = fetch(key, dir, set, phase, index, now)
+        if (result) failedAt.remove(set.key(phase)) else failedAt[set.key(phase)] = now
+        Log.i(TAG, "Top-up ${set.name} ${phase.name}: ${if (result) "new photos" else "nothing new"}")
+        return result
+    }
+
+    private fun fetch(key: String, dir: File, set: WallpaperSet, phase: Phase, index: List<CachedPhoto>, now: Long): Boolean {
 
         // A mix: three different searches, a few photos from each, so one search can't fill the screen.
         val fresh = mutableListOf<CachedPhoto>()

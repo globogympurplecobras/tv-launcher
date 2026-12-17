@@ -47,6 +47,8 @@ class PhotoDream : DreamService() {
     private lateinit var credit: TextView
     private var front = 0
     private var running: List<Animator> = emptyList()
+    // Set when a background top-up brings new photos, so the slideshow picks them up.
+    @Volatile private var freshPhotos = false
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -125,7 +127,16 @@ class PhotoDream : DreamService() {
         var queuePhase: Phase? = null
         while (scope.isActive) {
             val phase = phaseFor(java.time.LocalDateTime.now())
-            if (queue.isEmpty() || phase != queuePhase) {
+            if (queue.isEmpty() || phase != queuePhase || freshPhotos) {
+                freshPhotos = false
+                if (phase != queuePhase) {
+                    // The launcher isn't redrawn while the screensaver is up, so the screensaver tops up
+                    // the photos for the new time of day itself (in the background; the slideshow carries on).
+                    val wanted = Prefs.wallpaperTheme(this).setFor(java.time.LocalDate.now())
+                    scope.launch(Dispatchers.IO) {
+                        if (UnsplashWallpapers.topUp(this@PhotoDream, wanted, phase)) freshPhotos = true
+                    }
+                }
                 queue = ArrayDeque(withContext(Dispatchers.IO) { playlist(phase) }.filter { it.second.id != lastId })
                 queuePhase = phase
             }

@@ -327,14 +327,29 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     LaunchedEffect(phase, keyTick, wallpaperTick, wantedSet) {
         val shown = showPhoto(phase, 1, starting = true, fade = 2000)
         val showingWanted = withContext(Dispatchers.IO) { UnsplashWallpapers.shownSet(context, wantedSet, phase) == wantedSet }
-        val arrived = withContext(Dispatchers.IO) {
-            runCatching { UnsplashWallpapers.refreshIfNeeded(context, wantedSet, phase) }.getOrDefault(false)
-        }
-        if (arrived && (!shown || !showingWanted)) showPhoto(phase, 1, starting = false, fade = 2000)
-        while (true) {
-            delay(30L * 60 * 1000)
-            withContext(Dispatchers.IO) { runCatching { UnsplashWallpapers.refreshIfNeeded(context, wantedSet, phase) } }
+        val arrived = withContext(Dispatchers.IO) { UnsplashWallpapers.topUp(context, wantedSet, phase) }
+        var waitingForWanted = !showingWanted || !shown
+        if (arrived && waitingForWanted) {
             showPhoto(phase, 1, starting = false, fade = 2000)
+            waitingForWanted = false
+        }
+        // Checks for new photos every 5 minutes (a failed top-up, e.g. Wi-Fi still reconnecting after
+        // standby, is retried then instead of half an hour later) and changes photo every 30 minutes.
+        // The time of day and theme are worked out afresh each time: while the screensaver is up or the TV
+        // is in standby the screen isn't redrawn, so `phase` here can be hours out of date (0.1.29 kept
+        // topping up the old time of day, so the new one never got its Christmas photos).
+        var sinceChange = 0L
+        while (true) {
+            delay(5L * 60 * 1000)
+            sinceChange += 5L * 60 * 1000
+            val livePhase = phaseFor(LocalDateTime.now())
+            val liveSet = Prefs.wallpaperTheme(context).setFor(java.time.LocalDate.now())
+            val got = withContext(Dispatchers.IO) { UnsplashWallpapers.topUp(context, liveSet, livePhase) }
+            if (sinceChange >= 30L * 60 * 1000 || (got && waitingForWanted)) {
+                showPhoto(livePhase, 1, starting = false, fade = 2000)
+                sinceChange = 0L
+                waitingForWanted = false
+            }
         }
     }
 
