@@ -19,41 +19,40 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
-enum class QuickIcon { PICTURE, SOUND, HEADPHONES, BLUETOOTH, SLEEP, WIFI, SETTINGS }
+enum class QuickIcon { BRIGHTNESS, PICTURE, SOUND, HEADPHONES, BLUETOOTH, SLEEP }
 
-/** One shortcut in the app shelf's "Settings" row: opens one of the TV's own settings screens. */
+/** One shortcut in the app shelf's "Picture & sound" row: opens one of the TV's own settings screens. */
 data class QuickSetting(val label: String, val icon: QuickIcon, val action: String)
 
 /**
  * Stands in for the remote's Settings button (dead on option A, where Google TV's home is off).
  * Screens found on the TCL with scripts/settings-screens.sh (16 Dec): Picture = TCL's own picture
  * menu, Headphones = TCL's T-Solo "listen alone", Bluetooth = TCL's accessories list, Sleep timer =
- * TCL's sleep timer. Only the ones this device can open are shown.
+ * TCL's sleep timer. Only the ones this device can open are shown. Brightness opens TCL's quick
+ * settings panel for now. Wi-Fi and All settings were dropped on 27 Dec: the remote's two-diamonds
+ * button opens the TV's own settings, and the launcher's Settings page still has Android settings.
  */
 object QuickSettings {
     private const val TAG = "QuickSettings"
-    const val ANDROID_SETTINGS = "uk.jon.launcher.ANDROID_SETTINGS"
 
     private val all = listOf(
+        QuickSetting("Brightness", QuickIcon.BRIGHTNESS, "com.tcl.settings.action.QUICKSETTINGS"),
         QuickSetting("Picture", QuickIcon.PICTURE, Settings.ACTION_DISPLAY_SETTINGS),
         QuickSetting("Sound", QuickIcon.SOUND, Settings.ACTION_SOUND_SETTINGS),
         QuickSetting("Headphones", QuickIcon.HEADPHONES, "tcl.intent.action.LISTEN_ALONE"),
         QuickSetting("Bluetooth", QuickIcon.BLUETOOTH, "com.android.tv.settings.ACCESSORIES_CONNECTED_DEVICES"),
         QuickSetting("Sleep timer", QuickIcon.SLEEP, "com.android.tv.settings.SLEEP_TIMER"),
-        QuickSetting("Wi-Fi", QuickIcon.WIFI, Settings.ACTION_WIFI_SETTINGS),
     )
 
     fun load(context: Context): List<QuickSetting> {
         val pm = context.packageManager
-        val found = all.filter { pm.resolveActivity(Intent(it.action), PackageManager.MATCH_DEFAULT_ONLY) != null }
-        return found + QuickSetting("All settings", QuickIcon.SETTINGS, ANDROID_SETTINGS)
+        return all.filter {
+            val screen = pm.resolveActivity(Intent(it.action), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+            screen != null && screen.exported
+        }
     }
 
     fun open(context: Context, setting: QuickSetting) {
-        if (setting.action == ANDROID_SETTINGS) {
-            AppRepository.openSettings(context)
-            return
-        }
         runCatching { context.startActivity(Intent(setting.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure {
                 Log.w(TAG, "Could not open ${setting.action}", it)
@@ -62,7 +61,7 @@ object QuickSettings {
     }
 }
 
-/** Small line icons for the Settings row, drawn to match the shelf's other glyphs (white, ~3dp lines). */
+/** Small line icons for the Picture & sound row, drawn to match the shelf's other glyphs (white, ~3dp lines). */
 @Composable
 fun QuickGlyph(icon: QuickIcon) {
     Canvas(Modifier.size(26.dp)) {
@@ -71,6 +70,22 @@ fun QuickGlyph(icon: QuickIcon) {
         val line = Stroke(width = 2.5f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val white = Color.White
         when (icon) {
+            // A sun.
+            QuickIcon.BRIGHTNESS -> {
+                drawCircle(white, 4.5f * s, Offset(13 * s, 13 * s), style = line)
+                repeat(8) { i ->
+                    val a = i * Math.PI / 4
+                    val dx = kotlin.math.cos(a).toFloat()
+                    val dy = kotlin.math.sin(a).toFloat()
+                    drawLine(
+                        white,
+                        Offset((13 + 8.5f * dx) * s, (13 + 8.5f * dy) * s),
+                        Offset((13 + 11 * dx) * s, (13 + 11 * dy) * s),
+                        2.5f * s,
+                        StrokeCap.Round,
+                    )
+                }
+            }
             // A screen with half its face filled (contrast).
             QuickIcon.PICTURE -> {
                 drawRoundRect(white, Offset(2 * s, 4 * s), Size(22 * s, 15 * s), CornerRadius(3 * s), style = line)
@@ -111,17 +126,6 @@ fun QuickGlyph(icon: QuickIcon) {
                     close()
                 }
                 drawPath(moon, white, style = line)
-            }
-            // Three Wi-Fi arcs and a dot.
-            QuickIcon.WIFI -> {
-                drawArc(white, 225f, 90f, false, Offset(1 * s, 5 * s), Size(24 * s, 24 * s), style = line)
-                drawArc(white, 225f, 90f, false, Offset(6 * s, 10 * s), Size(14 * s, 14 * s), style = line)
-                drawCircle(white, 2 * s, Offset(13 * s, 21 * s))
-            }
-            // The shelf's existing settings ring.
-            QuickIcon.SETTINGS -> {
-                drawCircle(white, 9.5f * s, Offset(13 * s, 13 * s), style = Stroke(3 * s))
-                drawCircle(white, 3 * s, Offset(13 * s, 13 * s))
             }
         }
     }

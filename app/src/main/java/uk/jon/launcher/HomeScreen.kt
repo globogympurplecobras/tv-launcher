@@ -477,7 +477,7 @@ fun HomeScreen(
             }
             if (dockFocused && inputs.isNotEmpty()) {
                 BasicText(
-                    "TV inputs",
+                    "Live TV & inputs",
                     modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                     style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                 )
@@ -494,7 +494,7 @@ fun HomeScreen(
                 }
                 if (quickSettings.isNotEmpty()) {
                     BasicText(
-                        "Settings",
+                        "Picture & sound",
                         modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                         style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                     )

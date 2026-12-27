@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         isHome.value = intent?.hasCategory(Intent.CATEGORY_HOME) == true
         intent?.let { saveKeys(it) }
+        if (savedInstanceState == null && intent?.getBooleanExtra(EXTRA_TV_PROBE, false) == true) TvProbe.run(this)
         setContent {
             LauncherApp(
                 resumeTick = resumeTick.intValue,
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         saveKeys(intent)
+        if (intent.getBooleanExtra(EXTRA_TV_PROBE, false)) TvProbe.run(this)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             isHome.value = true
             homeAgain.value = inFront
@@ -109,6 +111,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_TV_PROBE = "tv_probe"
         const val EXTRA_UNSPLASH_KEY = "unsplash_key"
         const val EXTRA_TMDB_KEY = "tmdb_key"
         const val EXTRA_STREMIO_KEY = "stremio_auth"

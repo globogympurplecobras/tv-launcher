@@ -140,7 +140,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     LaunchedEffect(resumeTick) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
         inputs = withContext(Dispatchers.IO) { TvInputs.load(context) }
-        // The Settings row only on TVs (devices with inputs); boxes keep the Settings tile alone.
+        // The Picture & sound row only on TVs (devices with inputs); boxes keep the Settings tile alone.
         quickSettings = if (inputs.isEmpty()) emptyList() else withContext(Dispatchers.IO) { QuickSettings.load(context) }
         mirroring = withContext(Dispatchers.IO) { TvInputs.mirroringEnabled(context) }
     }

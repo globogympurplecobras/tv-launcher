@@ -7,6 +7,9 @@
     <!-- Self-update: hands a newer launcher APK (from tv.buildlog.fyi) to Android's installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Freeview channels and programmes, for our own TV guide. Granted from the Mac (scripts/tv-probe.sh). -->
+    <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -32,7 +35,8 @@
         <!-- Settings row: the TV's own settings screens. -->
         <intent><action android:name="android.settings.DISPLAY_SETTINGS" /></intent>
         <intent><action android:name="android.settings.SOUND_SETTINGS" /></intent>
-        <intent><action android:name="android.settings.WIFI_SETTINGS" /></intent>
+        <intent><action android:name="com.tcl.settings.action.QUICKSETTINGS" /></intent>
+        <provider android:authorities="android.media.tv" />
         <intent><action android:name="tcl.intent.action.LISTEN_ALONE" /></intent>
         <intent><action android:name="com.android.tv.settings.ACCESSORIES_CONNECTED_DEVICES" /></intent>
         <intent><action android:name="com.android.tv.settings.SLEEP_TIMER" /></intent>
