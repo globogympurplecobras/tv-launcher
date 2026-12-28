@@ -6,6 +6,8 @@ plugins {
 
 // Every GitHub build gets a higher version number, so Android accepts it as an update.
 val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+// SIMPLE_DEMO=true builds "Simple TV" (src/simple) as its own app, alongside the launcher.
+val simpleDemo = System.getenv("SIMPLE_DEMO") == "true"
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
 
 android {
@@ -18,6 +20,13 @@ android {
         targetSdk = 34
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
+        if (simpleDemo) applicationIdSuffix = ".simple"
+    }
+
+    if (simpleDemo) sourceSets.getByName("main") {
+        manifest.srcFile("src/simple/AndroidManifest.xml")
+        java.srcDir("src/simple/java")
+        res.srcDir("src/simple/res")
     }
 
     signingConfigs {

@@ -1,0 +1,101 @@
+name: Build Simple TV demo
+
+# Its own app (uk.jon.launcher.simple). Never touches tv.buildlog.fyi, so no TV is offered it as an update.
+on:
+  push:
+    branches: [simple-demo]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Load signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::The KEYSTORE_BASE64 secret is missing."; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Build signed APK
+        env:
+          SIMPLE_DEMO: "true"
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/simple-tv-0.1.${GITHUB_RUN_NUMBER}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simple-tv-apk
+          path: out/*.apk
+          retention-days: 30
+      - name: Publish APK to the builds-simple branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd out
+          echo "Simple TV 0.1.${GITHUB_RUN_NUMBER} built from ${GITHUB_SHA}" > VERSION.txt
+          git init -q -b builds-simple
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Simple TV 0.1.${GITHUB_RUN_NUMBER}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" builds-simple
+
+  # Installs it on an emulated Android 11 TV, presses some buttons and keeps screenshots.
+  try-it:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: simple-tv-apk
+      - name: Run on an emulated TV
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
+          export PATH="$SDK:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          IMG="system-images;android-30;android-tv;x86"
+          yes | sdkmanager "$IMG" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n tv -k "$IMG" -d tv_1080p
+          emulator -avd tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          sleep 20
+          mkdir -p shots
+          shot() { adb exec-out screencap -p > "shots/$1.png"; adb shell dumpsys window | grep -m1 mCurrentFocus | sed "s/^/$1 /" | tee -a shots/focus.txt; }
+          adb shell wm size | tee shots/focus.txt; adb shell wm density | tee -a shots/focus.txt
+          adb install simple-tv-*.apk
+          P=uk.jon.launcher.simple
+          adb logcat -c
+          adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity
+          sleep 12; shot 1-start
+          adb shell input keyevent DPAD_RIGHT; sleep 1; adb shell input keyevent DPAD_DOWN; sleep 2; shot 2-moved
+          adb shell input keyevent DPAD_CENTER; sleep 5; shot 3-ok
+          adb shell am start -n $P/uk.jon.launcher.SimpleActivity; sleep 3; shot 4-returned
+          adb shell input keyevent BACK; sleep 3; shot 5-back
+          adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tee shots/homes.txt
+          adb logcat -d -b crash | tee shots/crash.txt
+          adb logcat -d | grep -iE 'uk.jon|AndroidRuntime' | tail -80 > shots/log.txt || true
+          ! grep -q "$P" shots/crash.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simple-tv-screens
+          path: |
+            shots
+            emulator.log
+          retention-days: 14

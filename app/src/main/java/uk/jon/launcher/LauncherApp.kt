@@ -642,7 +642,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
 }
 
 @Composable
-private fun AllAppsScreen(title: String, subtitle: String?, apps: List<AppEntry>, onLaunch: (String) -> Unit) {
+fun AllAppsScreen(title: String, subtitle: String?, apps: List<AppEntry>, onLaunch: (String) -> Unit) {
     val firstFocus = remember { FocusRequester() }
     val columns = 5
 
