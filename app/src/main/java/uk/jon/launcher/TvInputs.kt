@@ -77,6 +77,12 @@ object TvInputs {
         return AppRepository.launch(context, TCL_LIVE_TV)
     }
 
+    /** Freeview, on the channel it was last on: what the remote's TV button opens. */
+    fun openFreeview(context: Context): Boolean {
+        val tuner = load(context).firstOrNull { it.isTuner } ?: return AppRepository.launch(context, TCL_LIVE_TV)
+        return open(context, tuner)
+    }
+
     /** Whether TCL's screen mirroring app is on this TV, and whether it's switched on. Null if it isn't installed. */
     fun mirroringEnabled(context: Context): Boolean? = runCatching {
         when (context.packageManager.getApplicationEnabledSetting(TCL_MIRRORING)) {

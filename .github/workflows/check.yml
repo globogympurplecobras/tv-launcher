@@ -1,0 +1,24 @@
+name: Check the launcher builds
+
+# For branches named check/…: compiles and packages the launcher, and stops there.
+# Nothing is signed with the real key or published, so no TV is offered it.
+on:
+  push:
+    branches: ["check/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import kotlin.concurrent.thread
 
 /**
  * TCL's own brightness bar, shown over whatever is playing; Left/Right change it, Back closes it.
@@ -36,19 +37,31 @@ object TvBrightness {
 }
 
 /**
- * Gives the TCL remote's gear button a job: it opens the brightness bar, in any app. (With Google TV's home
- * switched off, the button does nothing by itself.) An accessibility service because only those see remote
+ * Gives two buttons on the TCL remote a job, in any app: the gear opens the brightness bar and the little TV
+ * button opens Freeview. (With Google TV's home switched off, neither does anything by itself.) An accessibility service because only those see remote
  * buttons while another app is open. It looks at key presses only, never at what's on screen, and does
  * nothing until it's switched on from the Mac (scripts/remote-buttons.sh).
  */
 class RemoteButtonService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != GEAR_KEY && event.scanCode != GEAR_SCAN) return false
-        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-            Log.i(TAG, "gear button: brightness bar, shown=${TvBrightness.show(this)}")
+        val pressed = event.action == KeyEvent.ACTION_UP && !event.isCanceled
+        return when {
+            event.keyCode == GEAR_KEY || event.scanCode == GEAR_SCAN -> {
+                if (pressed) Log.i(TAG, "gear button: brightness bar, shown=${TvBrightness.show(this)}")
+                true
+            }
+            event.keyCode == TV_KEY -> {
+                // Off the main thread: Android wants a quick answer about each key press.
+                if (pressed) thread(name = "tv-button") { Log.i(TAG, "TV button: Freeview, opened=${TvInputs.openFreeview(this)}") }
+                true
+            }
+            else -> {
+                // Still TCL's channel list, until the now-and-next tray is built. Noted so we know it can be caught.
+                if (pressed && event.keyCode == BOOKMARK_KEY) Log.i(TAG, "bookmark button: seen, left to the TV")
+                false
+            }
         }
-        return true
     }
 
     override fun onServiceConnected() {
@@ -65,5 +78,7 @@ class RemoteButtonService : AccessibilityService() {
         // From the remote's own report (scripts/tv-probe.sh, 28 Dec 2026).
         const val GEAR_KEY = 4077
         const val GEAR_SCAN = 561
+        const val TV_KEY = 4001
+        const val BOOKMARK_KEY = 4090
     }
 }

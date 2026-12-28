@@ -103,7 +103,7 @@
                 android:resource="@xml/home_key_service" />
         </service>
 
-        <!-- TCL: the remote's gear button opens the brightness bar. Off until switched on from the Mac (scripts/remote-buttons.sh). -->
+        <!-- TCL: the remote's gear button opens the brightness bar and its TV button opens Freeview. Off until switched on from the Mac (scripts/remote-buttons.sh). -->
         <service
             android:name=".RemoteButtonService"
             android:exported="true"
