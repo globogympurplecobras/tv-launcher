@@ -28,15 +28,16 @@ data class QuickSetting(val label: String, val icon: QuickIcon, val action: Stri
  * Stands in for the remote's Settings button (dead on option A, where Google TV's home is off).
  * Screens found on the TCL with scripts/settings-screens.sh (16 Dec): Picture = TCL's own picture
  * menu, Headphones = TCL's T-Solo "listen alone", Bluetooth = TCL's accessories list, Sleep timer =
- * TCL's sleep timer. Only the ones this device can open are shown. Brightness opens TCL's quick
- * settings panel for now. Wi-Fi and All settings were dropped on 27 Dec: the remote's two-diamonds
+ * TCL's sleep timer. Only the ones this device can open are shown. Brightness opens TCL's brightness
+ * bar ([TvBrightness]). Wi-Fi and All settings were dropped on 27 Dec: the remote's two-diamonds
  * button opens the TV's own settings, and the launcher's Settings page still has Android settings.
  */
 object QuickSettings {
     private const val TAG = "QuickSettings"
+    private const val BRIGHTNESS = "brightness"
 
     private val all = listOf(
-        QuickSetting("Brightness", QuickIcon.BRIGHTNESS, "com.tcl.settings.action.QUICKSETTINGS"),
+        QuickSetting("Brightness", QuickIcon.BRIGHTNESS, BRIGHTNESS),
         QuickSetting("Picture", QuickIcon.PICTURE, Settings.ACTION_DISPLAY_SETTINGS),
         QuickSetting("Sound", QuickIcon.SOUND, Settings.ACTION_SOUND_SETTINGS),
         QuickSetting("Headphones", QuickIcon.HEADPHONES, "tcl.intent.action.LISTEN_ALONE"),
@@ -47,12 +48,17 @@ object QuickSettings {
     fun load(context: Context): List<QuickSetting> {
         val pm = context.packageManager
         return all.filter {
+            if (it.action == BRIGHTNESS) return@filter TvBrightness.available(context)
             val screen = pm.resolveActivity(Intent(it.action), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
             screen != null && screen.exported
         }
     }
 
     fun open(context: Context, setting: QuickSetting) {
+        if (setting.action == BRIGHTNESS) {
+            TvBrightness.show(context)
+            return
+        }
         runCatching { context.startActivity(Intent(setting.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure {
                 Log.w(TAG, "Could not open ${setting.action}", it)
