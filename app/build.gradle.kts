@@ -21,12 +21,9 @@ android {
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
         if (simpleDemo) applicationIdSuffix = ".simple"
-    }
-
-    if (simpleDemo) sourceSets.getByName("main") {
-        manifest.srcFile("src/simple/AndroidManifest.xml")
-        java.srcDir("src/simple/java")
-        res.srcDir("src/simple/res")
+        // Where the weather and the wallpapers' sunrise/sunset are for: Simple TV = Slough, the launcher = Oxford.
+        buildConfigField("double", "LATITUDE", if (simpleDemo) "51.511" else "51.752")
+        buildConfigField("double", "LONGITUDE", if (simpleDemo) "-0.595" else "-1.258")
     }
 
     signingConfigs {
@@ -66,6 +63,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

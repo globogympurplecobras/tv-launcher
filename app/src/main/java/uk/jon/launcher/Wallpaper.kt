@@ -24,9 +24,9 @@ import kotlin.math.sin
 
 enum class Phase { DAWN, DAY, DUSK, NIGHT }
 
-// Sun times are worked out for London: close enough (within about half an hour) anywhere in the UK.
-const val LATITUDE = 51.5
-const val LONGITUDE = -0.13
+// Sun times and weather are for the place set in app/build.gradle.kts: close enough for the sun (within about half an hour) anywhere in the UK.
+const val LATITUDE = BuildConfig.LATITUDE
+const val LONGITUDE = BuildConfig.LONGITUDE
 
 /**
  * Time of day from the real sunrise and sunset (worked out on the device, no internet needed):
