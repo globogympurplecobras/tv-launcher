@@ -26,6 +26,12 @@ android {
         buildConfigField("double", "LONGITUDE", if (simpleDemo) "-0.595" else "-1.258")
     }
 
+    if (simpleDemo) sourceSets.getByName("main") {
+        manifest.srcFile("src/simple/AndroidManifest.xml")
+        java.srcDir("src/simple/java")
+        res.srcDir("src/simple/res")
+    }
+
     signingConfigs {
         create("release") {
             if (keystorePath != null) {

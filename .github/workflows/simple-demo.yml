@@ -111,6 +111,7 @@ jobs:
           adb logcat -c
           adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity
           sleep 10; shot 1-names-eight
+          adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "::error::Simple TV did not open"; exit 1; }
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_CENTER; shot 2-settings
           key BACK; shot 3-full-eight
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_CENTER BACK; shot 4-full-six

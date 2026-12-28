@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -331,7 +330,6 @@ private fun SimpleHome(
             if (weather != null) WeatherBadge(weather, dim = false)
         }
 
-        // Full logos: tiles take the logos' own 16:9 shape so nothing is cut off, centred in the space for tiles.
         Column(
             Modifier.padding(top = 128.dp).height(328.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
@@ -438,7 +436,7 @@ private fun BigTile(
     val shape = RoundedCornerShape(17.dp)
     Column(
         modifier
-            .then(if (fullLogo) Modifier.aspectRatio(16f / 9f) else Modifier.height(147.dp))
+            .height(147.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -476,13 +474,14 @@ private fun BigTile(
     ) {
         val banner = app?.banner
         if (fullLogo && banner != null) {
+            // Fills the whole tile; the edges of the logo artwork (usually plain colour) may be trimmed.
             Image(banner, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             return@Column
         }
         val logo = Modifier.clip(RoundedCornerShape(10.dp))
         when {
             app?.banner != null -> Image(app.banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = logo.size(121.dp, 68.dp))
-            app?.icon != null -> Image(app.icon, contentDescription = null, modifier = logo.size(if (fullLogo) 48.dp else 64.dp))
+            app?.icon != null -> Image(app.icon, contentDescription = null, modifier = logo.size(64.dp))
         }
         BasicText(
             label,
