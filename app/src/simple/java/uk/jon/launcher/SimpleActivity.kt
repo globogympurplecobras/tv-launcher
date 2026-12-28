@@ -1,9 +1,15 @@
 package uk.jon.launcher
 
+import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -28,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,37 +75,45 @@ import kotlinx.coroutines.withContext
 
 /**
  * Simple mode as a demo app ("Simple TV", uk.jon.launcher.simple): six or eight big tiles, a big clock and a small Settings button.
- * It opens like any other app and never replaces the device's home screen.
+ * It opens like any other app, and can be made the device's home screen from the Mac (scripts/simple-home.sh).
  */
 class SimpleActivity : ComponentActivity() {
     private val resumeTick = mutableIntStateOf(0)
     private val keyTick = mutableIntStateOf(0)
 
+    // Goes up with every press of the Home button, so the tiles always come back.
+    private val homeTick = mutableIntStateOf(0)
+
+    // True when this is the device's home screen.
+    private val isHome = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         saveKey(intent)
         SimpleUpdates.prepare(this)
-        setContent { SimpleApp(resumeTick.intValue, keyTick.intValue) }
+        setContent { SimpleApp(resumeTick.intValue, keyTick.intValue, homeTick.intValue, isHome.value) }
     }
 
     override fun onStart() {
         super.onStart()
-        SimpleUpdates.onScreen = true
+        SimpleUpdates.visible += 1
     }
 
     override fun onStop() {
         super.onStop()
-        SimpleUpdates.onScreen = false
+        SimpleUpdates.visible -= 1
         SimpleUpdates.soon(this)
     }
 
     override fun onResume() {
         super.onResume()
+        isHome.value = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) == true
         resumeTick.intValue += 1
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homeTick.intValue += 1
         saveKey(intent)
         SimpleUpdates.prepare(this)
     }
@@ -107,6 +122,14 @@ class SimpleActivity : ComponentActivity() {
     private fun saveKey(intent: Intent?) {
         if (intent?.hasExtra("test_updates") == true) {
             SimpleUpdates.setTestDevice(this, intent.getBooleanExtra("test_updates", false))
+        }
+        // Offers Simple TV to Android as a home screen; the Mac then chooses it. On only: nothing can take it away this way.
+        if (intent?.getBooleanExtra("offer_home", false) == true) {
+            packageManager.setComponentEnabledSetting(
+                ComponentName(packageName, "uk.jon.launcher.SimpleHome"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP,
+            )
         }
         if (intent?.getBooleanExtra("watch_next_check", false) == true) WatchNextCheck.run(this)
         intent?.getStringExtra("unsplash_key")?.takeIf { it.isNotBlank() }?.let {
@@ -171,7 +194,7 @@ private object SimpleTiles {
 private val SimpleDate = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
 
 @Composable
-private fun SimpleApp(resumeTick: Int, keyTick: Int) {
+private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Boolean) {
     val context = LocalContext.current
     // Null until the installed apps have been read.
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
@@ -180,6 +203,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
     var count by remember { mutableIntStateOf(SimpleTiles.count(context)) }
     var fullLogo by remember { mutableStateOf(SimpleTiles.fullLogo(context)) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAllApps by remember { mutableStateOf(false) }
     var lastTile by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -195,20 +219,45 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context, largeBanners = true) }
     }
 
+    // The Home button always comes back to the tiles.
+    LaunchedEffect(homeTick) {
+        choosing = null
+        showAllApps = false
+        showSettings = false
+    }
+
+    // After a restart the tiles are up before the Wi-Fi is: fetch the weather as soon as it connects.
+    var netTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                netTick += 1
+            }
+        }
+        connectivity.registerDefaultNetworkCallback(callback)
+        onDispose { connectivity.unregisterNetworkCallback(callback) }
+    }
+
     // Look for a newer Simple TV (at most every 6 hours).
     LaunchedEffect(resumeTick, now.hour) {
         withContext(Dispatchers.IO) { runCatching { Updater.check(context, force = false) } }
     }
 
     var weather by remember { mutableStateOf(WeatherService.cached(context)) }
-    LaunchedEffect(resumeTick, now.hour, now.minute / 30) {
+    LaunchedEffect(resumeTick, netTick, now.hour, now.minute / 30) {
         withContext(Dispatchers.IO) { runCatching { WeatherService.refreshIfStale(context) } }
         weather = withContext(Dispatchers.IO) { WeatherService.cached(context) }
     }
 
-    // Back from the app picker returns to where it was opened: Settings or the tiles.
-    BackHandler(enabled = choosing != null || showSettings) {
-        if (choosing != null) choosing = null else showSettings = false
+    // Back from a list of apps returns to where it was opened: Settings or the tiles. As the home screen,
+    // Back on the tiles does nothing (there's nowhere to go back to).
+    BackHandler(enabled = isHome || choosing != null || showAllApps || showSettings) {
+        when {
+            choosing != null -> choosing = null
+            showAllApps -> showAllApps = false
+            else -> showSettings = false
+        }
     }
 
     val phase = phaseFor(now)
@@ -227,8 +276,17 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
                     choosing = null
                 },
             )
+        } else if (showAllApps) {
+            AllAppsScreen(
+                title = "All apps",
+                subtitle = "Press OK to open one, or Back to return.",
+                apps = apps ?: emptyList(),
+                onLaunch = { AppRepository.launch(context, it) },
+            )
         } else if (showSettings) {
             SimpleSettings(
+                onAllApps = { showAllApps = true },
+                onDeviceSettings = { openDeviceSettings(context) },
                 count = count,
                 fullLogo = fullLogo,
                 onFullLogo = {
@@ -271,6 +329,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
             )
         }
     }
+}
+
+/** Wi-Fi, sound, remotes and so on. As the home screen, this is the way to them. */
+private fun openDeviceSettings(context: Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 private fun openStorePage(context: Context, packageName: String): Boolean = runCatching {
@@ -399,7 +462,7 @@ private fun SimpleHome(
     LaunchedEffect(Unit) { runCatching { focus[startAt].requestFocus() } }
 }
 
-/** 6 or 8 tiles, and which app each one opens. */
+/** All apps, the device's own settings, 6 or 8 tiles, and which app each one opens. */
 @Composable
 private fun SimpleSettings(
     count: Int,
@@ -409,6 +472,8 @@ private fun SimpleSettings(
     onFullLogo: (Boolean) -> Unit,
     onTile: (Int) -> Unit,
     onUpdate: () -> Unit,
+    onAllApps: () -> Unit,
+    onDeviceSettings: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     Column(
@@ -422,11 +487,18 @@ private fun SimpleSettings(
         BasicText("Settings", style = TextStyle(color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold))
         BasicText("Simple TV ${AppRepository.versionName(LocalContext.current)} · Press Back to return", style = TextStyle(color = CardText, fontSize = 14.sp))
         SettingItem(
+            title = "All apps",
+            value = "Open",
+            hint = "OK to see everything installed",
+            onClick = onAllApps,
+            modifier = Modifier.focusRequester(first),
+        )
+        SettingItem(title = "TV settings", value = "Open", hint = "Wi-Fi, sound, remote and more", onClick = onDeviceSettings)
+        SettingItem(
             title = "Tiles on screen",
             value = "$count",
             hint = "OK for ${if (count == 8) 6 else 8}",
             onClick = { onCount(if (count == 8) 6 else 8) },
-            modifier = Modifier.focusRequester(first),
         )
         SettingItem(
             title = "Tile style",

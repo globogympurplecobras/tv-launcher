@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- "Simple TV" demo: replaces the main manifest when built with SIMPLE_DEMO=true.
-     An ordinary app: it can't become the home screen. It updates itself from simpletv.buildlog.fyi. -->
+     An ordinary app until SimpleHome (below) is switched on from the Mac. It updates itself from simpletv.buildlog.fyi. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -41,12 +41,28 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|fontScale"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape">
+            android:resumeWhilePausing="true"
+            android:screenOrientation="landscape"
+            android:stateNotNeeded="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The device's home screen (the parents' Streamer). Off until scripts/simple-home.sh switches it on, so
+             installing Simple TV on another TV never makes Android ask which home screen to use. -->
+        <activity-alias
+            android:name=".SimpleHome"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".SimpleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".SimpleUpdateJob"

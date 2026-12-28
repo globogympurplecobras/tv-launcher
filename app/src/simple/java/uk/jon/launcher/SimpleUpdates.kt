@@ -23,8 +23,12 @@ object SimpleUpdates {
     private const val DAILY_JOB = 71
     private const val SOON_JOB = 72
 
-    /** True between onStart and onStop: never update while someone is looking at the tiles. */
-    @Volatile var onScreen = false
+    /**
+     * How many copies of the tiles are between onStart and onStop: never update while someone is looking at them.
+     * A count, because the home screen and the one opened from the apps list can briefly overlap.
+     */
+    @Volatile var visible = 0
+    val onScreen get() = visible > 0
 
     val automatic get() = Build.VERSION.SDK_INT >= 31
 

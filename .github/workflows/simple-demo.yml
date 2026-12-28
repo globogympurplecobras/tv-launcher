@@ -113,13 +113,28 @@ jobs:
           adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity
           sleep 10; shot 1-names-eight
           adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "::error::Simple TV did not open"; exit 1; }
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_CENTER; shot 2-settings
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 2-settings
           key BACK; shot 3-full-eight
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_CENTER BACK; shot 4-full-six
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER BACK; shot 4-full-six
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
           key DPAD_RIGHT DPAD_CENTER BACK; shot 6-tile-changed
           key BACK; shot 7-left
-          echo "home apps:"; adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+          # Only a home screen once it has been switched on (as scripts/simple-home.sh does).
+          homes() { adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME; }
+          front() { adb shell dumpsys window | grep mCurrentFocus | grep -q "$P/"; }
+          homes | grep -q "$P" && { echo "::error::Simple TV offered itself as a home screen without being asked"; exit 1; }
+          adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity --ez offer_home true; sleep 3
+          homes | grep "$P" || { echo "::error::Simple TV isn't offered as a home screen"; exit 1; }
+          adb shell cmd role add-role-holder --user 0 android.app.role.HOME $P; sleep 3
+          adb shell am start -a android.settings.SETTINGS; sleep 4
+          key HOME; sleep 3; front || { echo "::error::Home didn't show Simple TV"; shot fail; exit 1; }
+          key BACK BACK; front || { echo "::error::Back left the home screen"; exit 1; }
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_CENTER; shot 8-all-apps
+          key HOME; shot 9-home-again
+          adb reboot; adb wait-for-device
+          for i in $(seq 1 90); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 25; front || { shot fail; echo "::error::Simple TV wasn't on screen after a restart"; exit 1; }
+          shot 10-after-restart
           echo "crashes:"; adb logcat -d -b crash | tee crash.txt
           for f in shots/*.png; do
             convert "$f" -resize 960x -quality 80 "${f%.png}.jpg"
@@ -198,7 +213,16 @@ jobs:
           adb install "$APK"; echo "before: $(code)"
           adb shell appops set $P REQUEST_INSTALL_PACKAGES allow
           adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity --ez test_updates true; sleep 8
-          adb shell input keyevent HOME; sleep 25
+          # As the home screen, when the previous version can be one: it must still be home after the update.
+          front() { adb shell dumpsys window | grep mCurrentFocus | grep -q "$P/"; }
+          HOME_TEST=false
+          adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity --ez offer_home true; sleep 3
+          if adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q "$P"; then
+            adb shell cmd role add-role-holder --user 0 android.app.role.HOME $P; HOME_TEST=true
+          fi
+          echo "updating as the home screen: $HOME_TEST"
+          # Something else on screen: it never updates while the tiles are showing.
+          adb shell am start -a android.settings.SETTINGS; sleep 25
           for i in $(seq 1 12); do
             [ "$(code)" = "$GITHUB_RUN_NUMBER" ] && break
             adb shell cmd jobscheduler run -f $P 72 || true; sleep 10
@@ -206,3 +230,8 @@ jobs:
           adb logcat -d | grep -E 'SimpleUpdates|PackageInstaller' | tail -30
           echo "after: $(code)"
           [ "$(code)" = "$GITHUB_RUN_NUMBER" ] || { echo "::error::Simple TV did not update itself"; exit 1; }
+          if [ "$HOME_TEST" = true ]; then
+            front && { echo "::error::The update pushed itself in front of another app"; exit 1; }
+            adb shell input keyevent HOME; sleep 8
+            front && echo "Home shows Simple TV after the update" || { echo "::error::Home was lost in the update"; exit 1; }
+          fi
