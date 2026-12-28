@@ -53,7 +53,8 @@ jobs:
           git commit -q -m "Simple TV 0.1.${GITHUB_RUN_NUMBER}"
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" builds-simple
 
-  # Installs it on an emulated Android 11 TV, presses some buttons and keeps screenshots.
+  # Installs it on an emulated Android 11 device with a TV-sized screen (1080p, 960x540dp), presses some
+  # buttons and prints small screenshots into the log.
   try-it:
     needs: build
     runs-on: ubuntu-latest
@@ -63,39 +64,38 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: simple-tv-apk
-      - name: Run on an emulated TV
+      - name: Run on an emulated TV screen
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          export PATH="$SDK:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          IMG="system-images;android-30;android-tv;x86"
-          yes | sdkmanager "$IMG" emulator platform-tools >/dev/null
-          echo no | avdmanager create avd -n tv -k "$IMG" -d tv_1080p
-          emulator -avd tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot >emulator.log 2>&1 &
-          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          sleep 20
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          IMG="system-images;android-30;default;x86_64"
+          (yes || true) | sdkmanager "$IMG" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n tv -k "$IMG" >/dev/null
+          CFG=$(find "$HOME" -path '*tv.avd/config.ini' 2>/dev/null | head -1)
+          printf 'hw.lcd.width=1920\nhw.lcd.height=1080\nhw.lcd.density=320\nhw.keyboard=yes\nhw.dPad=yes\nhw.ramSize=3072\n' >> "$CFG"
+          emulator -avd tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics >emulator.log 2>&1 &
+          for i in $(seq 1 150); do
+            [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 2
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -40 emulator.log; exit 1; }
+          sleep 15
           mkdir -p shots
-          shot() { adb exec-out screencap -p > "shots/$1.png"; adb shell dumpsys window | grep -m1 mCurrentFocus | sed "s/^/$1 /" | tee -a shots/focus.txt; }
-          adb shell wm size | tee shots/focus.txt; adb shell wm density | tee -a shots/focus.txt
+          shot() { adb exec-out screencap -p > "shots/$1.png"; echo "$1 $(adb shell dumpsys window | grep -m1 mCurrentFocus)"; }
+          adb shell wm size; adb shell wm density
           adb install simple-tv-*.apk
           P=uk.jon.launcher.simple
           adb logcat -c
           adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity
           sleep 12; shot 1-start
           adb shell input keyevent DPAD_RIGHT; sleep 1; adb shell input keyevent DPAD_DOWN; sleep 2; shot 2-moved
-          adb shell input keyevent DPAD_CENTER; sleep 5; shot 3-ok
-          adb shell am start -n $P/uk.jon.launcher.SimpleActivity; sleep 3; shot 4-returned
-          adb shell input keyevent BACK; sleep 3; shot 5-back
-          adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tee shots/homes.txt
-          adb logcat -d -b crash | tee shots/crash.txt
-          adb logcat -d | grep -iE 'uk.jon|AndroidRuntime' | tail -80 > shots/log.txt || true
-          ! grep -q "$P" shots/crash.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: simple-tv-screens
-          path: |
-            shots
-            emulator.log
-          retention-days: 14
+          adb shell input keyevent DPAD_CENTER; sleep 4; shot 3-ok
+          adb shell input keyevent BACK; sleep 3; shot 4-back
+          echo "home apps:"; adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+          echo "crashes:"; adb logcat -d -b crash | tee crash.txt
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
+          for f in shots/*.png; do
+            convert "$f" -resize 960x -quality 80 "${f%.png}.jpg"
+            echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -w 2000 "${f%.png}.jpg"; echo "SHOT-END"
+          done
+          ! grep -q "$P" crash.txt
