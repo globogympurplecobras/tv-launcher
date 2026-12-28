@@ -1,6 +1,7 @@
 name: Build Simple TV demo
 
-# Its own app (uk.jon.launcher.simple). Never touches tv.buildlog.fyi, so no TV is offered it as an update.
+# Its own app (uk.jon.launcher.simple) with its own update site, simpletv.buildlog.fyi. Never touches tv.buildlog.fyi.
+# Each build that passes its checks goes to /test/ (the TCL). simple-release.yml releases it to the parents' Streamer.
 on:
   push:
     branches: [simple-demo]
@@ -125,3 +126,83 @@ jobs:
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -w 2000 "${f%.png}.jpg"; echo "SHOT-END"
           done
           ! grep -q "$P" crash.txt
+
+  # Puts the build on simpletv.buildlog.fyi/test/. The released version (/) is left exactly as it is.
+  publish-test:
+    needs: [build, try-it]
+    runs-on: ubuntu-latest
+    concurrency: simple-site
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: simple-tv-apk
+          path: new
+      - name: Update the test folder
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          P=updates-simple/public
+          git clone -q --depth 1 -b simple-site "$REPO" "$P" 2>/dev/null || mkdir -p "$P"
+          mkdir -p previous; cp "$P"/test/*.apk previous/ 2>/dev/null || true
+          rm -rf "$P/.git" "$P/test"; mkdir -p "$P/test"
+          APK=$(basename new/*.apk); cp "new/$APK" "$P/test/"
+          jq -n --argjson code "$GITHUB_RUN_NUMBER" --arg name "0.1.$GITHUB_RUN_NUMBER" --arg apk "$APK" \
+            --arg sha "$(sha256sum "new/$APK" | cut -d' ' -f1)" --arg notes "$(git log -1 --format=%s)" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{versionCode: $code, versionName: $name, apk: $apk, sha256: $sha, notes: $notes, built: $built}' > "$P/test/latest.json"
+          printf '/latest.json\n  Cache-Control: no-cache\n/test/latest.json\n  Cache-Control: no-cache\n/*.apk\n  Content-Type: application/vnd.android.package-archive\n' > "$P/_headers"
+          cp -r "$P" site && cd site && git init -q -b simple-site
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Test version 0.1.$GITHUB_RUN_NUMBER" && git push -q -f "$REPO" simple-site
+      - name: Deploy
+        working-directory: updates-simple
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: previous-version
+          path: previous
+          if-no-files-found: ignore
+
+  # The real thing on Android 14 (as on the Streamer): the previous version must update itself to this one.
+  updates-itself:
+    needs: publish-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: previous-version
+          path: old
+      - name: Update from the previous version
+        run: |
+          APK=$(find old -name '*.apk' | head -1)
+          [ -n "$APK" ] || { echo "::notice::No previous version yet, nothing to update from."; exit 0; }
+          sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          IMG="system-images;android-34;default;x86_64"
+          (yes || true) | sdkmanager "$IMG" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n tv -k "$IMG" >/dev/null
+          emulator -avd tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics >emulator.log 2>&1 &
+          for i in $(seq 1 150); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 15
+          P=uk.jon.launcher.simple
+          code() { adb shell dumpsys package $P | grep -m1 -o 'versionCode=[0-9]*' | cut -d= -f2; }
+          adb install "$APK"; echo "before: $(code)"
+          adb shell appops set $P REQUEST_INSTALL_PACKAGES allow
+          adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity --ez test_updates true; sleep 8
+          adb shell input keyevent HOME; sleep 25
+          for i in $(seq 1 12); do
+            [ "$(code)" = "$GITHUB_RUN_NUMBER" ] && break
+            adb shell cmd jobscheduler run -f $P 72 || true; sleep 10
+          done
+          adb logcat -d | grep -E 'SimpleUpdates|PackageInstaller' | tail -30
+          echo "after: $(code)"
+          [ "$(code)" = "$GITHUB_RUN_NUMBER" ] || { echo "::error::Simple TV did not update itself"; exit 1; }

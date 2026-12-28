@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -76,7 +77,19 @@ class SimpleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         saveKey(intent)
+        SimpleUpdates.prepare(this)
         setContent { SimpleApp(resumeTick.intValue, keyTick.intValue) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SimpleUpdates.onScreen = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        SimpleUpdates.onScreen = false
+        SimpleUpdates.soon(this)
     }
 
     override fun onResume() {
@@ -87,10 +100,15 @@ class SimpleActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         saveKey(intent)
+        SimpleUpdates.prepare(this)
     }
 
     /** scripts/simple-demo.sh sends the Unsplash key for photo wallpapers. Without it the drawn landscape shows. */
     private fun saveKey(intent: Intent?) {
+        if (intent?.hasExtra("test_updates") == true) {
+            SimpleUpdates.setTestDevice(this, intent.getBooleanExtra("test_updates", false))
+        }
+        if (intent?.getBooleanExtra("watch_next_check", false) == true) WatchNextCheck.run(this)
         intent?.getStringExtra("unsplash_key")?.takeIf { it.isNotBlank() }?.let {
             Prefs.setUnsplashKey(this, it)
             keyTick.intValue += 1
@@ -177,6 +195,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context, largeBanners = true) }
     }
 
+    // Look for a newer Simple TV (at most every 6 hours).
+    LaunchedEffect(resumeTick, now.hour) {
+        withContext(Dispatchers.IO) { runCatching { Updater.check(context, force = false) } }
+    }
+
     var weather by remember { mutableStateOf(WeatherService.cached(context)) }
     LaunchedEffect(resumeTick, now.hour, now.minute / 30) {
         withContext(Dispatchers.IO) { runCatching { WeatherService.refreshIfStale(context) } }
@@ -212,6 +235,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
                     fullLogo = it
                     SimpleTiles.setFullLogo(context, it)
                 },
+                onUpdate = { thread { Updater.press(context) } },
                 tiles = tiles.take(count),
                 onCount = {
                     count = it
@@ -363,7 +387,7 @@ private fun SimpleHome(
             style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
         )
         Pill(
-            "Settings",
+            if (!SimpleUpdates.automatic && Updater.status is UpdateStatus.Available) "Update ready" else "Settings",
             onClick = onSettings,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -384,6 +408,7 @@ private fun SimpleSettings(
     onCount: (Int) -> Unit,
     onFullLogo: (Boolean) -> Unit,
     onTile: (Int) -> Unit,
+    onUpdate: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     Column(
@@ -395,7 +420,7 @@ private fun SimpleSettings(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         BasicText("Settings", style = TextStyle(color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold))
-        BasicText("Press Back to return", style = TextStyle(color = CardText, fontSize = 14.sp))
+        BasicText("Simple TV ${AppRepository.versionName(LocalContext.current)} · Press Back to return", style = TextStyle(color = CardText, fontSize = 14.sp))
         SettingItem(
             title = "Tiles on screen",
             value = "$count",
@@ -409,6 +434,8 @@ private fun SimpleSettings(
             hint = "OK to change",
             onClick = { onFullLogo(!fullLogo) },
         )
+        val (updateValue, updateHint) = updateText(Updater.status)
+        SettingItem(title = "Updates", value = updateValue, hint = updateHint, onClick = onUpdate)
         tiles.forEachIndexed { i, tile ->
             SettingItem(title = "Tile ${i + 1}", value = tile.label, hint = "OK to change", onClick = { onTile(i) })
         }

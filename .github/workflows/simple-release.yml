@@ -1,0 +1,36 @@
+name: Release Simple TV to the Streamer
+
+# Runs only when a tag such as simple-release-0.1.12 is pushed. Copies that exact test version, unchanged,
+# to where the parents' Streamer looks. Refuses if it isn't the version currently in /test/.
+on:
+  push:
+    tags: ["simple-release-*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    concurrency: simple-site
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the test version to the released one
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          P=updates-simple/public; WANT="${GITHUB_REF_NAME#simple-release-}"
+          git clone -q --depth 1 -b simple-site "$REPO" "$P"
+          HAVE=$(jq -r .versionName "$P/test/latest.json")
+          [ "$WANT" = "$HAVE" ] || { echo "::error::Asked to release $WANT, but the tested version is $HAVE."; exit 1; }
+          rm -rf "$P/.git" "$P"/*.apk "$P/latest.json"
+          cp "$P"/test/*.apk "$P/test/latest.json" "$P/"
+          cp -r "$P" site && cd site && git init -q -b simple-site
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add -A && git commit -q -m "Released $WANT" && git push -q -f "$REPO" simple-site
+      - name: Deploy
+        working-directory: updates-simple
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy

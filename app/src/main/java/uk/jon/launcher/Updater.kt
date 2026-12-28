@@ -48,13 +48,17 @@ sealed interface UpdateStatus {
  * Install. Android itself also refuses an update signed with a different key.
  */
 object Updater {
-    const val SITE = "https://tv.buildlog.fyi/"
+    /** Where updates come from. Simple TV points this at its own site (SimpleUpdates.kt). */
+    var site = "https://tv.buildlog.fyi/"
     private const val CHECK_EVERY_MS = 6L * 60 * 60 * 1000
 
     var status by mutableStateOf<UpdateStatus>(UpdateStatus.Idle)
         private set
 
     private var started = false
+
+    /** The install under way was started by the app itself, so nothing may pop up on screen. */
+    private var quietInstall = false
 
     /** Once per launch: show a saved "update ready" straight away, and tidy up an installed download. */
     fun start(context: Context) {
@@ -77,7 +81,7 @@ object Updater {
         if (!force && System.currentTimeMillis() - last < CHECK_EVERY_MS) return
         if (force) status = UpdateStatus.Checking
         try {
-            val text = Net.get(SITE + "latest.json", mapOf("Cache-Control" to "no-cache"))
+            val text = Net.get(site + "latest.json", mapOf("Cache-Control" to "no-cache"))
             val info = parse(text)
             prefs.edit().putLong("update_checked_at", System.currentTimeMillis()).apply()
             File(context.filesDir, "update.json").writeText(text)
@@ -89,8 +93,11 @@ object Updater {
         }
     }
 
-    /** Settings → Updates pressed: install a waiting update, or check again. Blocking (download). */
-    fun press(context: Context) {
+    /**
+     * Settings → Updates pressed: install a waiting update, or check again. Blocking (download).
+     * [quiet] (Simple TV on Android 12+): installs without asking, and never puts anything on screen.
+     */
+    fun press(context: Context, quiet: Boolean = false) {
         val info = when (val s = status) {
             is UpdateStatus.Available -> s.info
             is UpdateStatus.Failed -> s.info
@@ -98,9 +105,11 @@ object Updater {
             else -> null
         }
         if (info == null) {
+            if (quiet) return
             check(context, force = true)
             return
         }
+        if (quiet && !context.packageManager.canRequestPackageInstalls()) return
         if (!context.packageManager.canRequestPackageInstalls() && openInstallPermission(context)) {
             // Android's "allow installs from this app" page is open; pressing again after allowing installs.
             status = UpdateStatus.Failed("Allow installs, then press again", info)
@@ -110,7 +119,8 @@ object Updater {
             val apk = download(context, info)
             verify(context, apk, info)
             status = UpdateStatus.Installing(info)
-            install(context, apk)
+            quietInstall = quiet
+            install(context, apk, quiet)
         } catch (e: Exception) {
             status = UpdateStatus.Failed(e.message?.take(70) ?: "Update failed", info)
         }
@@ -121,6 +131,11 @@ object Updater {
         val info = (status as? UpdateStatus.Installing)?.info ?: savedInfo(context)
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                if (quietInstall) {
+                    // Android wants someone to press Install after all: leave it for Settings → Updates.
+                    status = if (info != null) UpdateStatus.Available(info) else UpdateStatus.Idle
+                    return
+                }
                 val confirm = if (Build.VERSION.SDK_INT >= 33) {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 } else {
@@ -157,7 +172,7 @@ object Updater {
         return UpdateInfo(
             versionCode = json.getLong("versionCode"),
             versionName = json.getString("versionName"),
-            apkUrl = URL(URL(SITE), apk).toString(),
+            apkUrl = URL(URL(site), apk).toString(),
             sha256 = json.getString("sha256").lowercase(),
             notes = json.optString("notes", ""),
         )
@@ -225,12 +240,15 @@ object Updater {
         }
     }
 
-    private fun install(context: Context, apk: File) {
+    private fun install(context: Context, apk: File, quiet: Boolean) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
-            // Jon's choice: always one press of Install, never silent.
-            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            // The launcher always asks for one press of Install (Jon's choice); only Simple TV installs quietly.
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(
+                if (quiet) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                else PackageInstaller.SessionParams.USER_ACTION_REQUIRED
+            )
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->

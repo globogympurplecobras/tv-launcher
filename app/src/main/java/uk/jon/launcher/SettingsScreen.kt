@@ -186,7 +186,7 @@ fun SettingsScreen(
 val UpdateAmber = Color(0xFFFFD27A)
 
 /** The Updates item's value and small hint for each update state. */
-private fun updateText(status: UpdateStatus): Pair<String, String?> = when (status) {
+fun updateText(status: UpdateStatus): Pair<String, String?> = when (status) {
     UpdateStatus.Idle -> "Not checked yet" to "OK to check now"
     UpdateStatus.Checking -> "Checking…" to null
     UpdateStatus.UpToDate -> "Up to date" to "OK to check again"

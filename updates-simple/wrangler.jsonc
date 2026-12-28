@@ -1,0 +1,9 @@
+// Simple TV's update site, simpletv.buildlog.fyi: static files only, separate from the main launcher's
+// (tv.buildlog.fyi). /test/ = every build; / = the version released to the parents' Streamer.
+{
+  "name": "simple-tv-updates",
+  "compatibility_date": "2025-06-01",
+  "assets": { "directory": "./public" },
+  "workers_dev": false,
+  "routes": [{ "pattern": "simpletv.buildlog.fyi", "custom_domain": true }]
+}
