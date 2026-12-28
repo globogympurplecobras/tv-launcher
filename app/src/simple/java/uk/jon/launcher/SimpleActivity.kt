@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -122,6 +123,13 @@ private object SimpleTiles {
         prefs(context).edit().putInt("count", count).apply()
     }
 
+    /** Tiles filled by the app's logo, or a smaller logo with the name underneath. */
+    fun fullLogo(context: Context): Boolean = prefs(context).getBoolean("full_logo", false)
+
+    fun setFullLogo(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("full_logo", on).apply()
+    }
+
     fun load(context: Context): List<SimpleTile> = DefaultTiles.mapIndexed { i, default ->
         val pkg = prefs(context).getString("tile_$i", null)
         if (pkg == null) default else SimpleTile(pkg, prefs(context).getString("label_$i", null) ?: pkg)
@@ -153,6 +161,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
     var tiles by remember { mutableStateOf(SimpleTiles.load(context)) }
     var choosing by remember { mutableStateOf<Int?>(null) }
     var count by remember { mutableIntStateOf(SimpleTiles.count(context)) }
+    var fullLogo by remember { mutableStateOf(SimpleTiles.fullLogo(context)) }
     var showSettings by remember { mutableStateOf(false) }
     var lastTile by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -166,7 +175,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
 
     LaunchedEffect(resumeTick) {
         message = null
-        apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
+        apps = withContext(Dispatchers.IO) { AppRepository.load(context, largeBanners = true) }
     }
 
     var weather by remember { mutableStateOf(WeatherService.cached(context)) }
@@ -199,6 +208,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
         } else if (showSettings) {
             SimpleSettings(
                 count = count,
+                fullLogo = fullLogo,
+                onFullLogo = {
+                    fullLogo = it
+                    SimpleTiles.setFullLogo(context, it)
+                },
                 tiles = tiles.take(count),
                 onCount = {
                     count = it
@@ -212,6 +226,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
                 weather = weather,
                 tiles = tiles.take(count),
                 apps = apps,
+                fullLogo = fullLogo,
                 startAt = lastTile.coerceAtMost(count - 1),
                 message = message,
                 onOpen = { i ->
@@ -287,6 +302,7 @@ private fun SimpleHome(
     weather: Weather?,
     tiles: List<SimpleTile>,
     apps: List<AppEntry>?,
+    fullLogo: Boolean,
     startAt: Int,
     message: String?,
     onOpen: (Int) -> Unit,
@@ -315,7 +331,11 @@ private fun SimpleHome(
             if (weather != null) WeatherBadge(weather, dim = false)
         }
 
-        Column(Modifier.padding(top = 128.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        // Full logos: tiles take the logos' own 16:9 shape so nothing is cut off, centred in the space for tiles.
+        Column(
+            Modifier.padding(top = 128.dp).height(328.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+        ) {
             tiles.indices.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     row.forEach { i ->
@@ -327,6 +347,7 @@ private fun SimpleHome(
                             onOpen = { onOpen(i) },
                             onChange = { onChange(i) },
                             labelSize = if (columns > 3) 21 else 24,
+                            fullLogo = fullLogo,
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(focus[i])
@@ -358,7 +379,14 @@ private fun SimpleHome(
 
 /** 6 or 8 tiles, and which app each one opens. */
 @Composable
-private fun SimpleSettings(count: Int, tiles: List<SimpleTile>, onCount: (Int) -> Unit, onTile: (Int) -> Unit) {
+private fun SimpleSettings(
+    count: Int,
+    fullLogo: Boolean,
+    tiles: List<SimpleTile>,
+    onCount: (Int) -> Unit,
+    onFullLogo: (Boolean) -> Unit,
+    onTile: (Int) -> Unit,
+) {
     val first = remember { FocusRequester() }
     Column(
         Modifier
@@ -376,6 +404,12 @@ private fun SimpleSettings(count: Int, tiles: List<SimpleTile>, onCount: (Int) -
             hint = "OK for ${if (count == 8) 6 else 8}",
             onClick = { onCount(if (count == 8) 6 else 8) },
             modifier = Modifier.focusRequester(first),
+        )
+        SettingItem(
+            title = "Tile style",
+            value = if (fullLogo) "Full logo" else "Logo and name",
+            hint = "OK to change",
+            onClick = { onFullLogo(!fullLogo) },
         )
         tiles.forEachIndexed { i, tile ->
             SettingItem(title = "Tile ${i + 1}", value = tile.label, hint = "OK to change", onClick = { onTile(i) })
@@ -395,6 +429,7 @@ private fun BigTile(
     onOpen: () -> Unit,
     onChange: () -> Unit,
     labelSize: Int,
+    fullLogo: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -403,7 +438,7 @@ private fun BigTile(
     val shape = RoundedCornerShape(17.dp)
     Column(
         modifier
-            .height(147.dp)
+            .then(if (fullLogo) Modifier.aspectRatio(16f / 9f) else Modifier.height(147.dp))
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -439,6 +474,11 @@ private fun BigTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
+        val banner = app?.banner
+        if (fullLogo && banner != null) {
+            Image(banner, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            return@Column
+        }
         val logo = Modifier.clip(RoundedCornerShape(10.dp))
         when {
             app?.banner != null -> Image(app.banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = logo.size(121.dp, 68.dp))

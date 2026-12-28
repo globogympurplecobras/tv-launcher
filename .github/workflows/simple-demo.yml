@@ -85,22 +85,38 @@ jobs:
           shot() { adb exec-out screencap -p > "shots/$1.png"; echo "$1 $(adb shell dumpsys window | grep -m1 mCurrentFocus)"; }
           adb shell wm size; adb shell wm density
           adb install simple-tv-*.apk
+          # Stand-in apps with plain test artwork, so tiles have logos to show (this emulator only).
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); JAR=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)
+          keytool -genkeypair -keystore t.jks -storepass testtest -keypass testtest -alias t -keyalg RSA -dname CN=t -validity 30 2>/dev/null
+          stub() { # package label colour banner|icon
+            rm -rf stub; mkdir -p stub/res/drawable-xhdpi
+            convert -size 320x180 "xc:$3" -fill none -stroke white -strokewidth 4 -draw "rectangle 6,6 313,173" -fill white -stroke none -gravity center -pointsize 44 -annotate 0 "$2" stub/res/drawable-xhdpi/banner.png
+            convert -size 96x96 "xc:$3" stub/res/drawable-xhdpi/icon.png
+            local B=''; [ "$4" = banner ] && B='android:banner="@drawable/banner"'
+            echo "<manifest xmlns:android='http://schemas.android.com/apk/res/android' package='$1'><uses-sdk android:minSdkVersion='30' android:targetSdkVersion='30'/><application android:hasCode='false' android:label='$2' android:icon='@drawable/icon' $B><activity android:name='android.app.Activity' android:exported='true'><intent-filter><action android:name='android.intent.action.MAIN'/><category android:name='android.intent.category.LEANBACK_LAUNCHER'/></intent-filter></activity></application></manifest>" > stub/AndroidManifest.xml
+            "$BT/aapt2" compile --dir stub/res -o stub/res.zip
+            "$BT/aapt2" link -o stub/a.apk -I "$JAR" --manifest stub/AndroidManifest.xml stub/res.zip
+            "$BT/zipalign" -f 4 stub/a.apk stub/b.apk
+            "$BT/apksigner" sign --ks t.jks --ks-pass pass:testtest stub/b.apk
+            adb install stub/b.apk
+          }
+          stub bbc.iplayer.android "Test one" "#8a2050" banner
+          stub com.netflix.ninja "Test two" "#205080" banner
+          stub com.disney.disneyplus "Test icon" "#207050" icon
           P=uk.jon.launcher.simple
+          key() { for k in "$@"; do adb shell input keyevent "$k"; sleep 1; done; sleep 1; }
           adb logcat -c
           adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity
-          sleep 12; shot 1-start
-          adb shell input keyevent DPAD_RIGHT; sleep 1; adb shell input keyevent DPAD_DOWN; sleep 2; shot 2-moved
-          adb shell input keyevent DPAD_CENTER; sleep 4; shot 3-ok
-          adb shell input keyevent DPAD_DOWN; sleep 2; shot 4-settings-button
-          adb shell input keyevent DPAD_CENTER; sleep 2; adb shell input keyevent DPAD_CENTER; sleep 2; shot 5-settings-six
-          adb shell input keyevent BACK; sleep 2; shot 6-six-tiles
-          # Hold OK for 3.5 seconds, the way a remote does (a real key held down, not a typed one).
-          adb emu event send EV_KEY:KEY_ENTER:1; sleep 3.5; adb emu event send EV_KEY:KEY_ENTER:0; sleep 2; shot 7-held
-          adb shell input keyevent BACK; sleep 2; shot 8-picker-closed
-          adb shell input keyevent BACK; sleep 3; shot 9-left
+          sleep 10; shot 1-names-eight
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_CENTER; shot 2-settings
+          key BACK; shot 3-full-eight
+          key DPAD_DOWN DPAD_CENTER DPAD_CENTER BACK; shot 4-full-six
+          key DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
+          key DPAD_RIGHT DPAD_CENTER BACK; shot 6-tile-changed
+          key BACK; shot 7-left
           echo "home apps:"; adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME
           echo "crashes:"; adb logcat -d -b crash | tee crash.txt
-          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
           for f in shots/*.png; do
             convert "$f" -resize 960x -quality 80 "${f%.png}.jpg"
             echo "SHOT-BEGIN $(basename "${f%.png}")"; base64 -w 2000 "${f%.png}.jpg"; echo "SHOT-END"

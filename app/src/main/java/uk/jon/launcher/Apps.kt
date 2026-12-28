@@ -2,9 +2,12 @@ package uk.jon.launcher
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.drawable.Drawable
 import android.provider.Settings
+import android.util.DisplayMetrics
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
@@ -31,8 +34,11 @@ val DefaultDockApps = listOf(
 
 object AppRepository {
 
-    /** Every app that can be opened from a TV home screen, sorted by name. Slow: call off the main thread. */
-    fun load(context: Context): List<AppEntry> {
+    /**
+     * Every app that can be opened from a TV home screen, sorted by name. Slow: call off the main thread.
+     * [largeBanners] reads the sharpest banner each app has, for tiles filled by the logo (Simple TV).
+     */
+    fun load(context: Context, largeBanners: Boolean = false): List<AppEntry> {
         val pm = context.packageManager
         val found = LinkedHashMap<String, AppEntry>()
         val categories = listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
@@ -45,7 +51,8 @@ object AppRepository {
                 if (pkg == context.packageName || found.containsKey(pkg)) continue
                 val label = info.loadLabel(pm).toString()
                 val banner = runCatching {
-                    (info.activityInfo.loadBanner(pm)
+                    if (largeBanners) sharpestBanner(pm, info.activityInfo)?.toImage(640, 360)
+                    else (info.activityInfo.loadBanner(pm)
                         ?: pm.getApplicationBanner(info.activityInfo.applicationInfo))
                         ?.toImage(320, 180)
                 }.getOrNull()
@@ -64,6 +71,15 @@ object AppRepository {
             }
         }
         return found.values.sortedBy { it.label.lowercase() }
+    }
+
+    private fun sharpestBanner(pm: PackageManager, activity: ActivityInfo): Drawable? {
+        val res = activity.bannerResource
+        val sharp = if (res == 0) null else runCatching {
+            pm.getResourcesForApplication(activity.applicationInfo)
+                .getDrawableForDensity(res, DisplayMetrics.DENSITY_XXXHIGH, null)
+        }.getOrNull()
+        return sharp ?: activity.loadBanner(pm) ?: pm.getApplicationBanner(activity.applicationInfo)
     }
 
     fun launch(context: Context, packageName: String): Boolean {
