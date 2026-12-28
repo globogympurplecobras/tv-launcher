@@ -67,11 +67,12 @@ jobs:
       - name: Run on an emulated TV screen
         run: |
           sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/avd"; mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           IMG="system-images;android-30;default;x86_64"
           (yes || true) | sdkmanager "$IMG" emulator platform-tools >/dev/null
           echo no | avdmanager create avd -n tv -k "$IMG" >/dev/null
-          CFG=$(find "$HOME" -path '*tv.avd/config.ini' 2>/dev/null | head -1)
+          CFG="$ANDROID_AVD_HOME/tv.avd/config.ini"; [ -f "$CFG" ]
           printf 'hw.lcd.width=1920\nhw.lcd.height=1080\nhw.lcd.density=320\nhw.keyboard=yes\nhw.dPad=yes\nhw.ramSize=3072\n' >> "$CFG"
           emulator -avd tv -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics >emulator.log 2>&1 &
           for i in $(seq 1 150); do
