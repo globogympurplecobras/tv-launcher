@@ -203,7 +203,7 @@ private fun SectionTitle(text: String) {
 
 /** One setting: title on the left, its current value on the right. */
 @Composable
-private fun SettingItem(
+fun SettingItem(
     title: String,
     value: String,
     onClick: () -> Unit,

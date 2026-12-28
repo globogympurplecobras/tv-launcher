@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -63,7 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Simple mode as a demo app ("Simple TV", uk.jon.launcher.simple): six big tiles, a big clock and nothing else.
+ * Simple mode as a demo app ("Simple TV", uk.jon.launcher.simple): six or eight big tiles, a big clock and a small Settings button.
  * It opens like any other app and never replaces the device's home screen.
  */
 class SimpleActivity : ComponentActivity() {
@@ -97,18 +100,27 @@ class SimpleActivity : ComponentActivity() {
 
 private data class SimpleTile(val packageName: String, val label: String)
 
-/** What the six tiles start as. */
+/** What the tiles start as. With six tiles showing, the last two wait until eight are switched on. */
 private val DefaultTiles = listOf(
     SimpleTile("bbc.iplayer.android", "BBC iPlayer"),
     SimpleTile("air.ITVMobilePlayer", "ITVX"),
     SimpleTile("com.channel4.ondemand", "Channel 4"),
-    SimpleTile("com.channel5.my5", "5"),
-    SimpleTile("com.google.android.youtube.tv", "YouTube"),
     SimpleTile("com.netflix.ninja", "Netflix"),
+    SimpleTile("com.amazon.amazonvideo.livingroom", "Prime Video"),
+    SimpleTile("com.disney.disneyplus", "Disney+"),
+    SimpleTile("com.wbd.stream", "HBO Max"),
+    SimpleTile("com.apple.atve.androidtv.appletv", "Apple TV"),
 )
 
 private object SimpleTiles {
     private fun prefs(context: Context) = context.getSharedPreferences("simple", Context.MODE_PRIVATE)
+
+    /** How many tiles show: 6 (bigger) or 8. */
+    fun count(context: Context): Int = prefs(context).getInt("count", 8)
+
+    fun setCount(context: Context, count: Int) {
+        prefs(context).edit().putInt("count", count).apply()
+    }
 
     fun load(context: Context): List<SimpleTile> = DefaultTiles.mapIndexed { i, default ->
         val pkg = prefs(context).getString("tile_$i", null)
@@ -140,6 +152,8 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
     var tiles by remember { mutableStateOf(SimpleTiles.load(context)) }
     var choosing by remember { mutableStateOf<Int?>(null) }
+    var count by remember { mutableIntStateOf(SimpleTiles.count(context)) }
+    var showSettings by remember { mutableStateOf(false) }
     var lastTile by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -161,7 +175,10 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
         weather = withContext(Dispatchers.IO) { WeatherService.cached(context) }
     }
 
-    BackHandler(enabled = choosing != null) { choosing = null }
+    // Back from the app picker returns to where it was opened: Settings or the tiles.
+    BackHandler(enabled = choosing != null || showSettings) {
+        if (choosing != null) choosing = null else showSettings = false
+    }
 
     val phase = phaseFor(now)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -179,13 +196,23 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
                     choosing = null
                 },
             )
+        } else if (showSettings) {
+            SimpleSettings(
+                count = count,
+                tiles = tiles.take(count),
+                onCount = {
+                    count = it
+                    SimpleTiles.setCount(context, it)
+                },
+                onTile = { choosing = it },
+            )
         } else {
             SimpleHome(
                 now = now,
                 weather = weather,
-                tiles = tiles,
+                tiles = tiles.take(count),
                 apps = apps,
-                startAt = lastTile,
+                startAt = lastTile.coerceAtMost(count - 1),
                 message = message,
                 onOpen = { i ->
                     lastTile = i
@@ -202,6 +229,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int) {
                     lastTile = i
                     choosing = i
                 },
+                onSettings = { showSettings = true },
             )
         }
     }
@@ -247,7 +275,7 @@ private fun SimpleWallpaper(phase: Phase, keyTick: Int) {
         if (it != null) PhotoWallpaper(it) else LandscapeWallpaper(phase)
     }
     if (shown != null) credit?.let {
-        Box(Modifier.fillMaxSize().padding(end = 48.dp, bottom = 14.dp), contentAlignment = Alignment.BottomEnd) {
+        Box(Modifier.fillMaxSize().padding(start = 48.dp, bottom = 14.dp), contentAlignment = Alignment.BottomStart) {
             BasicText(it, style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 11.sp, shadow = SoftShadow))
         }
     }
@@ -263,8 +291,11 @@ private fun SimpleHome(
     message: String?,
     onOpen: (Int) -> Unit,
     onChange: (Int) -> Unit,
+    onSettings: () -> Unit,
 ) {
-    val focus = remember { List(6) { FocusRequester() } }
+    val focus = remember { List(DefaultTiles.size) { FocusRequester() } }
+    val settingsFocus = remember { FocusRequester() }
+    val columns = tiles.size / 2
     Box(Modifier.fillMaxSize().padding(horizontal = 48.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(top = 28.dp).height(76.dp),
@@ -285,7 +316,7 @@ private fun SimpleHome(
         }
 
         Column(Modifier.padding(top = 128.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            tiles.indices.chunked(3).forEach { row ->
+            tiles.indices.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     row.forEach { i ->
                         val app = apps?.firstOrNull { it.packageName == tiles[i].packageName }
@@ -295,7 +326,12 @@ private fun SimpleHome(
                             missing = apps != null && app == null,
                             onOpen = { onOpen(i) },
                             onChange = { onChange(i) },
-                            modifier = Modifier.weight(1f).focusRequester(focus[i]),
+                            labelSize = if (columns > 3) 21 else 24,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(focus[i])
+                                // Down from anywhere in the bottom row reaches Settings.
+                                .then(if (i >= columns) Modifier.focusProperties { down = settingsFocus } else Modifier),
                         )
                     }
                 }
@@ -307,8 +343,45 @@ private fun SimpleHome(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
             style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
         )
+        Pill(
+            "Settings",
+            onClick = onSettings,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 28.dp)
+                .focusRequester(settingsFocus)
+                .focusProperties { up = focus[tiles.size - 1] },
+        )
     }
     LaunchedEffect(Unit) { runCatching { focus[startAt].requestFocus() } }
+}
+
+/** 6 or 8 tiles, and which app each one opens. */
+@Composable
+private fun SimpleSettings(count: Int, tiles: List<SimpleTile>, onCount: (Int) -> Unit, onTile: (Int) -> Unit) {
+    val first = remember { FocusRequester() }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xD905070C))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 48.dp, vertical = 33.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BasicText("Settings", style = TextStyle(color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold))
+        BasicText("Press Back to return", style = TextStyle(color = CardText, fontSize = 14.sp))
+        SettingItem(
+            title = "Tiles on screen",
+            value = "$count",
+            hint = "OK for ${if (count == 8) 6 else 8}",
+            onClick = { onCount(if (count == 8) 6 else 8) },
+            modifier = Modifier.focusRequester(first),
+        )
+        tiles.forEachIndexed { i, tile ->
+            SettingItem(title = "Tile ${i + 1}", value = tile.label, hint = "OK to change", onClick = { onTile(i) })
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
 /** OK has to be held this long to change a tile, so a slow press never opens the app picker by accident. */
@@ -321,6 +394,7 @@ private fun BigTile(
     missing: Boolean,
     onOpen: () -> Unit,
     onChange: () -> Unit,
+    labelSize: Int,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -375,7 +449,7 @@ private fun BigTile(
             modifier = Modifier.padding(horizontal = 12.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(color = Color.White, fontSize = labelSize.sp, fontWeight = FontWeight.SemiBold),
         )
         if (missing) BasicText("Press OK to install", style = TextStyle(color = CardText, fontSize = 16.sp))
     }

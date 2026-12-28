@@ -91,7 +91,13 @@ jobs:
           sleep 12; shot 1-start
           adb shell input keyevent DPAD_RIGHT; sleep 1; adb shell input keyevent DPAD_DOWN; sleep 2; shot 2-moved
           adb shell input keyevent DPAD_CENTER; sleep 4; shot 3-ok
-          adb shell input keyevent BACK; sleep 3; shot 4-back
+          adb shell input keyevent DPAD_DOWN; sleep 2; shot 4-settings-button
+          adb shell input keyevent DPAD_CENTER; sleep 2; adb shell input keyevent DPAD_CENTER; sleep 2; shot 5-settings-six
+          adb shell input keyevent BACK; sleep 2; shot 6-six-tiles
+          # Hold OK for 3.5 seconds, the way a remote does (a real key held down, not a typed one).
+          adb emu event send EV_KEY:KEY_ENTER:1; sleep 3.5; adb emu event send EV_KEY:KEY_ENTER:0; sleep 2; shot 7-held
+          adb shell input keyevent BACK; sleep 2; shot 8-picker-closed
+          adb shell input keyevent BACK; sleep 3; shot 9-left
           echo "home apps:"; adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME
           echo "crashes:"; adb logcat -d -b crash | tee crash.txt
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
