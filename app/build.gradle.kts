@@ -18,6 +18,9 @@ android {
         targetSdk = 34
         versionCode = buildNumber
         versionName = "0.1.$buildNumber"
+        // Where the weather and the wallpapers' sunrise/sunset are for: Oxford.
+        buildConfigField("double", "LATITUDE", "51.752")
+        buildConfigField("double", "LONGITUDE", "-1.258")
     }
 
     signingConfigs {
@@ -57,6 +60,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

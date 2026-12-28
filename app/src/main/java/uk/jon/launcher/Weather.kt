@@ -40,7 +40,7 @@ data class Weather(
 )
 
 /**
- * Open-Meteo (free, no key) for the same London spot the wallpaper's sunrise/sunset uses.
+ * Open-Meteo (free, no key) for the same place (app/build.gradle.kts) the wallpaper's sunrise/sunset uses.
  * Fetched at most every 30 minutes and saved, so it shows straight away after a restart;
  * a reading over 3 hours old isn't shown (better nothing than a stale temperature).
  */
