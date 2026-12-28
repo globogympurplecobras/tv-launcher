@@ -482,7 +482,7 @@ private fun BigTile(
         val logo = Modifier.clip(RoundedCornerShape(10.dp))
         when {
             app?.banner != null -> Image(app.banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = logo.size(121.dp, 68.dp))
-            app?.icon != null -> Image(app.icon, contentDescription = null, modifier = logo.size(64.dp))
+            app?.icon != null -> Image(app.icon, contentDescription = null, modifier = logo.size(if (fullLogo) 48.dp else 64.dp))
         }
         BasicText(
             label,

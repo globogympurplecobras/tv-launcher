@@ -111,8 +111,8 @@ jobs:
           sleep 10; shot 1-names-eight
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_CENTER; shot 2-settings
           key BACK; shot 3-full-eight
-          key DPAD_DOWN DPAD_CENTER DPAD_CENTER BACK; shot 4-full-six
-          key DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_CENTER BACK; shot 4-full-six
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
           key DPAD_RIGHT DPAD_CENTER BACK; shot 6-tile-changed
           key BACK; shot 7-left
           echo "home apps:"; adb shell cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME
