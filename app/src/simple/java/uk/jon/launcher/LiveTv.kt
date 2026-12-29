@@ -46,6 +46,7 @@ object LiveTv {
         TvCommand.Key(236),                                     // digital aerial button
         TvCommand.Key(242),                                     // aerial / cable button
         TvCommand.Key(172),                                     // guide button
+        TvCommand.Link("market://launch?id=com.tcl.tv"),        // TCL's Freeview app by name
     )
     val wayCount get() = ways.size
 
@@ -63,11 +64,15 @@ object LiveTv {
         return FoundTv(p.getString("name", null) ?: return null, p.getString("host", null) ?: return null)
     }
 
-    /** Back at the start of setup, or at its last page if it's already set up. */
+    /** Carries on where setup was left; at its last page if it's finished; otherwise at the start. */
     fun openSetup(context: Context) {
-        val s = step
-        if (s is LiveTvStep.Try && s.sent) return   // back from looking at the TV: carry on with the question
-        step = chosen(context)?.let { LiveTvStep.Done(it) } ?: LiveTvStep.Choose
+        if (step is LiveTvStep.Try) return
+        val tv = chosen(context)
+        step = when {
+            tv == null -> LiveTvStep.Choose
+            prefs(context).contains("way") -> LiveTvStep.Done(tv)
+            else -> LiveTvStep.Try(tv, 0)   // paired, but nobody has said which way works yet
+        }
     }
 
     fun startAgain() {

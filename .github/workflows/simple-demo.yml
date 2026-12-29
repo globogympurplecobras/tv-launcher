@@ -156,7 +156,8 @@ jobs:
             for i in $(seq 1 $((N % 8))); do adb shell input keyevent DPAD_RIGHT; done; AT=$N; adb shell input keyevent DPAD_CENTER; sleep 0.3
           done
           sleep 3; grep -q '^PAIRED' tv.log || { cat tv.log; shot fail; echo "::error::Pairing with the stand-in TV failed"; exit 1; }
-          shot 15-live-tv-try
+          # Home, or leaving and coming back, must not lose the place.
+          key HOME; key BACK; key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 15-live-tv-try
           key DPAD_CENTER; sleep 5; key HOME; shot 16-live-tv-asked
           key DPAD_CENTER; shot 17-live-tv-done
           key HOME; shot 18-live-tv-tile

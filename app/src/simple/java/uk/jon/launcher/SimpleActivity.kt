@@ -270,7 +270,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
     LaunchedEffect(homeTick) {
         // Except while setting up Live TV: the TV may have switched away or covered this screen, and Home is the way back.
         val step = LiveTv.step
-        if (showLiveTv && (step is LiveTvStep.Code || (step is LiveTvStep.Try && step.sent))) return@LaunchedEffect
+        if (showLiveTv && (step is LiveTvStep.Code || step is LiveTvStep.Try)) return@LaunchedEffect
         choosing = null
         showAllApps = false
         showLiveTv = false
@@ -321,7 +321,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
         when {
             choosing != null -> choosing = null
             showAllApps -> showAllApps = false
-            showLiveTv -> if (LiveTv.step is LiveTvStep.Choose || LiveTv.step is LiveTvStep.Done) showLiveTv = false else LiveTv.startAgain()
+            showLiveTv -> when (LiveTv.step) {
+                // Paired already: leaving now and coming back later carries on from here.
+                is LiveTvStep.Choose, is LiveTvStep.Done, is LiveTvStep.Try -> showLiveTv = false
+                else -> LiveTv.startAgain()
+            }
             else -> showSettings = false
         }
     }

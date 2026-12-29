@@ -58,6 +58,7 @@ fun LiveTvSetup(tileOn: Boolean, onTile: (Boolean) -> Unit) {
                     onClick = { onTile(!tileOn) },
                     modifier = Modifier.focusRequester(first),
                 )
+                SettingItem(title = "It opens the wrong thing", value = "Change", hint = "Try the other ways of switching", onClick = { LiveTv.nextWay(step.tv, -1) })
                 SettingItem(title = "Set up again", value = "Start", hint = "For a different TV, or if it stops working", onClick = { LiveTv.startAgain() })
                 LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
             }
