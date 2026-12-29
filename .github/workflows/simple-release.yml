@@ -44,5 +44,6 @@ jobs:
             sleep 10
           done
           cat live.json; [ "$(jq -r .versionName live.json)" = "$WANT" ]
-          curl -fsS "https://simpletv.buildlog.fyi/$(jq -r .apk live.json)" -o live.apk
+          # The app file can take a minute longer to appear than latest.json.
+          for i in $(seq 1 18); do curl -fsS "https://simpletv.buildlog.fyi/$(jq -r .apk live.json)?t=$(date +%s)" -o live.apk && break; sleep 10; done
           echo "$(jq -r .sha256 live.json)  live.apk" | sha256sum -c
