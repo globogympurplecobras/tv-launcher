@@ -169,6 +169,8 @@ private val DefaultTiles = listOf(
  * crops: one for eight tiles and a wider one for six. Any other app uses its own banner.
  */
 private val TileLogos = mapOf(
+    // Our own design, "E3b" on the canvas (Jon's choice, 29 Dec 2026).
+    LiveTv.TILE to (R.drawable.logo_livetv to R.drawable.logo_livetv_wide),
     "bbc.iplayer.android" to (R.drawable.logo_iplayer to R.drawable.logo_iplayer_wide),
     "air.ITVMobilePlayer" to (R.drawable.logo_itvx to R.drawable.logo_itvx_wide),
     "com.channel4.ondemand" to (R.drawable.logo_channel4 to R.drawable.logo_channel4_wide),
@@ -636,7 +638,7 @@ private fun BigTile(
             }
             .shadow(if (focused) 18.dp else 0.dp, shape, clip = false)
             .clip(shape)
-            .background(if (liveTv && fullLogo) Color(0xFF1F5FA8) else if (focused) Color(0xE60A0C12) else Color(0x9E0A0C12))
+            .background(if (focused) Color(0xE60A0C12) else Color(0x9E0A0C12))
             // White outline with a dark line inside it, so it also shows on logos with a white background.
             .then(if (focused) Modifier.border(4.dp, Color.White, shape).border(8.dp, Color(0xFF0A0C12), shape) else Modifier)
             .onFocusChanged {
@@ -666,7 +668,7 @@ private fun BigTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
-        val own = app?.let { TileLogos[it.packageName] }
+        val own = TileLogos[if (liveTv) LiveTv.TILE else app?.packageName]
         // The small logo above a name is banner-shaped, so it uses the wider crop.
         val banner = if (own != null) ImageBitmap.imageResource(if (wide || !fullLogo) own.second else own.first) else app?.banner
         if (fullLogo && banner != null) {
@@ -676,7 +678,6 @@ private fun BigTile(
         }
         val logo = Modifier.clip(RoundedCornerShape(10.dp))
         when {
-            liveTv -> LiveTvPicture(Modifier.size(121.dp, 60.dp))
             banner != null -> Image(banner, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium, modifier = logo.size(121.dp, 68.dp))
             app?.icon != null -> Image(app.icon, contentDescription = null, modifier = logo.size(64.dp))
         }

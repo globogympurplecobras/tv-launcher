@@ -1,6 +1,5 @@
 package uk.jon.launcher
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,12 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +45,7 @@ fun LiveTvSetup(tileOn: Boolean, onTile: (Boolean) -> Unit) {
             is LiveTvStep.Ready -> GetReady(step, phone?.second)
             is LiveTvStep.Connecting -> Say("Asking ${step.tv.name} for a code…")
             is LiveTvStep.Code -> EnterCode(step)
-            is LiveTvStep.Try -> TryIt(step, onKept = { onTile(true) })
+            is LiveTvStep.Try -> TryIt(step, tileOn, onTile)
             is LiveTvStep.Done -> {
                 Say("${step.tv.name} is set up. The Live TV tile switches it to its own channels. Press Home to come back here.")
                 val first = remember { FocusRequester() }
@@ -161,7 +155,7 @@ private fun EnterCode(step: LiveTvStep.Code) {
 }
 
 @Composable
-private fun TryIt(step: LiveTvStep.Try, onKept: () -> Unit) {
+private fun TryIt(step: LiveTvStep.Try, tileOn: Boolean, onTile: (Boolean) -> Unit) {
     val context = LocalContext.current
     val first = remember(step) { FocusRequester() }
     if (!step.sent) {
@@ -182,24 +176,13 @@ private fun TryIt(step: LiveTvStep.Try, onKept: () -> Unit) {
             hint = "Puts Live TV first on the tiles",
             onClick = {
                 LiveTv.keep(context, step.tv, step.way)
-                onKept()
+                onTile(true)
             },
             modifier = Modifier.focusRequester(first),
         )
         SettingItem(title = "No, nothing or something else happened", value = "Next", hint = "Try another way", onClick = { LiveTv.nextWay(step.tv, step.way) })
     }
+    // For when nothing works on this TV: the tile shouldn't stay there doing nothing.
+    if (tileOn) SettingItem(title = "Hide the Live TV tile", value = "Turn off", hint = "Finishing setup brings it back", onClick = { onTile(false) })
     LaunchedEffect(step) { runCatching { first.requestFocus() } }
-}
-
-/** A plain TV set with an aerial, for the Live TV tile. */
-@Composable
-fun LiveTvPicture(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val u = size.height / 10f
-        val left = size.width / 2 - 6 * u
-        val line = Stroke(width = 0.7f * u, cap = StrokeCap.Round)
-        drawLine(Color.White, Offset(size.width / 2, 3 * u), Offset(size.width / 2 - 2.6f * u, 0.5f * u), line.width, StrokeCap.Round)
-        drawLine(Color.White, Offset(size.width / 2, 3 * u), Offset(size.width / 2 + 2.6f * u, 0.5f * u), line.width, StrokeCap.Round)
-        drawRoundRect(Color.White, Offset(left, 3 * u), Size(12 * u, 6.6f * u), CornerRadius(1.2f * u), line)
-    }
 }
