@@ -1,35 +1,20 @@
 package uk.jon.launcher
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,27 +22,43 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 val TimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val DateFormat = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)
@@ -167,6 +170,9 @@ fun HomeScreen(
         val app = apps.firstOrNull { it.packageName == pkg }
         if (app != null || apps.isNotEmpty()) slot to app else null
     }
+    val tuner = inputs.firstOrNull { it.isTuner }
+    // Eight tiles instead of seven: they're a little smaller, so the shelf stays the same width.
+    val small = tuner != null
     val topFirst = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
     val backTile = remember { FocusRequester() }
@@ -439,9 +445,20 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(if (dockFocused) 12.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // On a TV with an aerial, Live TV comes before the apps. Jumping to the dock still lands on the first app.
+                if (tuner != null) DockItem(
+                    expanded = dockFocused,
+                    label = "Live TV",
+                    app = null,
+                    glyph = null,
+                    liveTv = true,
+                    small = small,
+                    onClick = { onInput(tuner) },
+                )
                 favourites.forEachIndexed { index, (slot, app) ->
                     DockItem(
                         expanded = dockFocused,
+                        small = small,
                         label = app?.label ?: "+ Add app",
                         app = app,
                         glyph = if (app == null) DockGlyph.ADD else null,
@@ -455,6 +472,7 @@ fun HomeScreen(
                     label = "Search",
                     app = null,
                     glyph = DockGlyph.SEARCH,
+                    small = small,
                     onClick = onSearch,
                     modifier = Modifier.focusRequester(searchTile)
                         .then(if (favourites.isEmpty()) Modifier.focusRequester(firstDock) else Modifier),
@@ -464,6 +482,7 @@ fun HomeScreen(
                     label = "All apps",
                     app = null,
                     glyph = DockGlyph.ALL_APPS,
+                    small = small,
                     onClick = onAllApps,
                 )
                 DockItem(
@@ -471,6 +490,7 @@ fun HomeScreen(
                     label = "Settings",
                     app = null,
                     glyph = DockGlyph.SETTINGS,
+                    small = small,
                     onClick = onSettings,
                     badge = updateReady != null,
                 )
@@ -487,7 +507,8 @@ fun HomeScreen(
                             expanded = true,
                             label = source.label,
                             app = null,
-                            glyph = if (source.isTuner) DockGlyph.AERIAL else DockGlyph.INPUT,
+                            glyph = if (source.isTuner) null else DockGlyph.INPUT,
+                            liveTv = source.isTuner,
                             onClick = { onInput(source) },
                         )
                     }
@@ -800,8 +821,10 @@ private val ShelfGlass = Color(0xC7080A10)
 private val ShelfTileWidth = 110.dp
 private val ShelfTileHeight = 66.dp
 private val ShelfWidth = 842.dp
+private val SmallTileWidth = 94.75.dp
+private val SmallTileHeight = 57.dp
 
-private enum class DockGlyph { ADD, SEARCH, ALL_APPS, SETTINGS, INPUT, AERIAL }
+private enum class DockGlyph { ADD, SEARCH, ALL_APPS, SETTINGS, INPUT }
 
 /**
  * One dock item. Collapsed it's a pill with the app's name; in the opened-out shelf it's a bigger tile
@@ -818,11 +841,13 @@ private fun DockItem(
     onLongClick: (() -> Unit)? = null,
     badge: Boolean = false,
     quickIcon: QuickIcon? = null,
+    liveTv: Boolean = false,
+    small: Boolean = false,
 ) {
     FocusSurface(
         onClick = onClick,
         shape = if (expanded) RoundedCornerShape(12.dp) else RoundedCornerShape(50),
-        modifier = modifier.then(if (expanded) Modifier.size(ShelfTileWidth, ShelfTileHeight) else Modifier),
+        modifier = modifier.then(if (expanded) (if (small) Modifier.size(SmallTileWidth, SmallTileHeight) else Modifier.size(ShelfTileWidth, ShelfTileHeight)) else Modifier),
         background = if (expanded) Color(0x26FFFFFF) else Glass,
         onLongClick = onLongClick,
     ) {
@@ -832,6 +857,14 @@ private fun DockItem(
                 text = label,
                 modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp),
                 style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            )
+            // The same picture as Simple TV's Live TV tile.
+            liveTv -> Image(
+                bitmap = ImageBitmap.imageResource(R.drawable.live_tv),
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
+                modifier = Modifier.fillMaxSize(),
             )
             banner != null -> Image(
                 bitmap = banner,
@@ -895,11 +928,6 @@ private fun GlyphIcon(glyph: DockGlyph) {
         DockGlyph.INPUT -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Box(Modifier.size(26.dp, 17.dp).border(2.5.dp, Color.White, RoundedCornerShape(3.dp)))
             Box(Modifier.size(10.dp, 2.5.dp).background(Color.White, RoundedCornerShape(1.dp)))
-        }
-        // The same screen with an aerial on top.
-        DockGlyph.AERIAL -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            BasicText("⌃", style = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold))
-            Box(Modifier.size(26.dp, 15.dp).border(2.5.dp, Color.White, RoundedCornerShape(3.dp)))
         }
         DockGlyph.ADD -> BasicText("+", style = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium))
     }
