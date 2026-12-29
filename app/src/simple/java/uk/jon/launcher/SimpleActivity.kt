@@ -127,7 +127,7 @@ class SimpleActivity : ComponentActivity() {
         }
         // Live TV setup from the Mac: a TV that doesn't show up by itself, or its code (scripts/live-tv.sh).
         intent?.getStringExtra("live_tv_host")?.let { 
-            LiveTv.pair(this, FoundTv(intent.getStringExtra("live_tv_name") ?: "TV", it))
+            LiveTv.choose(FoundTv(intent.getStringExtra("live_tv_name") ?: "TV", it))
             intent.removeExtra("live_tv_host")   // once only, not again if Android reopens the screen
         }
         intent?.getStringExtra("live_tv_code")?.let { 
@@ -270,7 +270,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
     LaunchedEffect(homeTick) {
         // Except while setting up Live TV: the TV may have switched away or covered this screen, and Home is the way back.
         val step = LiveTv.step
-        if (showLiveTv && (step is LiveTvStep.Code || step is LiveTvStep.Try)) return@LaunchedEffect
+        if (showLiveTv && (step is LiveTvStep.Ready || step is LiveTvStep.Connecting || step is LiveTvStep.Code || step is LiveTvStep.Try)) return@LaunchedEffect
         choosing = null
         showAllApps = false
         showLiveTv = false

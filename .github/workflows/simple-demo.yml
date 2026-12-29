@@ -147,7 +147,17 @@ jobs:
           python3 repo/test/fake_tv.py > tv.log 2>&1 &
           sleep 3
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; sleep 3; shot 13-live-tv-looking
-          adb shell am start -n $P/uk.jon.launcher.SimpleActivity --es live_tv_host 10.0.2.2 --es live_tv_name TestTV; sleep 4; shot 14-live-tv-code
+          adb shell am start -n $P/uk.jon.launcher.SimpleActivity --es live_tv_host 10.0.2.2 --es live_tv_name TestTV; sleep 4; shot 14-live-tv-ready
+          # First with a "phone": the page the Streamer serves, wrong code then right one. Home mustn't lose it.
+          adb forward tcp:8080 tcp:8080; W="curl -fsSL http://127.0.0.1:8080"
+          $W/ | tee phone1.html | grep -q "Show the code"; $W/start -d x=1 >/dev/null; sleep 4
+          $W/ | tee phone2.html | grep -q 'name="code"'; CODE=$(grep '^CODE' tv.log | tail -1 | cut -d' ' -f2)
+          BAD=$([ "${CODE:0:2}" = 00 ] && echo 01 || echo 00)${CODE:2}; $W/code -d "code=$BAD" >/dev/null; sleep 2; $W/ | grep -q "not the code"
+          key HOME; $W/code -d "code=$(echo $CODE | tr A-F a-f)" >/dev/null; sleep 3; $W/ | grep -q "Paired" || { cat tv.log; echo "::error::Pairing from the phone page failed"; exit 1; }
+          echo "paired from the phone page"; shot 14b-live-tv-phone-paired
+          # Then again with the remote's keypad.
+          adb shell am start -n $P/uk.jon.launcher.SimpleActivity --es live_tv_host 10.0.2.2 --es live_tv_name TestTV; sleep 3
+          key DPAD_CENTER; sleep 4; shot 14c-live-tv-code
           CODE=$(grep '^CODE' tv.log | tail -1 | cut -d' ' -f2); echo "code: $CODE"
           # Typed on the on-screen keypad (0-7 above, 8-F below), as with the remote.
           AT=0; for c in $(echo "$CODE" | fold -w1); do
@@ -155,7 +165,7 @@ jobs:
             if [ $((N / 8)) -gt $((AT / 8)) ]; then adb shell input keyevent DPAD_DOWN; elif [ $((N / 8)) -lt $((AT / 8)) ]; then adb shell input keyevent DPAD_UP; fi
             for i in $(seq 1 $((N % 8))); do adb shell input keyevent DPAD_RIGHT; done; AT=$N; adb shell input keyevent DPAD_CENTER; sleep 0.3
           done
-          sleep 3; grep -q '^PAIRED' tv.log || { cat tv.log; shot fail; echo "::error::Pairing with the stand-in TV failed"; exit 1; }
+          sleep 3; [ $(grep -c '^PAIRED' tv.log) = 2 ] || { cat tv.log; shot fail; echo "::error::Pairing with the stand-in TV failed"; exit 1; }
           # Home, or leaving and coming back, must not lose the place.
           key HOME; key BACK; key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 15-live-tv-try
           key DPAD_CENTER; sleep 5; key HOME; shot 16-live-tv-asked

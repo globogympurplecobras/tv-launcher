@@ -38,6 +38,9 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun LiveTvSetup(tileOn: Boolean, onTile: (Boolean) -> Unit) {
     val context = LocalContext.current
+    // The phone page is there for as long as this screen is.
+    val phone = remember { LiveTv.openPhonePage(context) }
+    DisposableEffect(Unit) { onDispose { phone?.first?.close() } }
     Column(
         Modifier.fillMaxSize().background(Color(0xF205070C)).padding(horizontal = 48.dp, vertical = 33.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -45,6 +48,7 @@ fun LiveTvSetup(tileOn: Boolean, onTile: (Boolean) -> Unit) {
         BasicText("Live TV", style = TextStyle(color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold))
         when (val step = LiveTv.step) {
             LiveTvStep.Choose -> ChooseTv()
+            is LiveTvStep.Ready -> GetReady(step, phone?.second)
             is LiveTvStep.Connecting -> Say("Asking ${step.tv.name} for a code…")
             is LiveTvStep.Code -> EnterCode(step)
             is LiveTvStep.Try -> TryIt(step, onKept = { onTile(true) })
@@ -82,7 +86,7 @@ private fun ChooseTv() {
             title = tv.name,
             value = tv.host,
             hint = "OK to choose",
-            onClick = { LiveTv.pair(context, tv) },
+            onClick = { LiveTv.choose(tv) },
             modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
         )
     }
@@ -93,11 +97,43 @@ private fun ChooseTv() {
     }
 }
 
+/** Before the TV shows its code, which usually covers this screen. */
+@Composable
+private fun GetReady(step: LiveTvStep.Ready, address: String?) {
+    val context = LocalContext.current
+    val first = remember { FocusRequester() }
+    if (address != null) {
+        Say("${step.tv.name} will show a code that covers this screen, so you type it on a phone. On a phone that's on the same Wi-Fi, open:")
+        BasicText(address, style = TextStyle(color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold))
+        Say("Then press \"Show the code\" on the phone. You don't need to press anything here.")
+    } else {
+        Say("${step.tv.name} will show a 6-character code.")
+    }
+    SettingItem(
+        title = "No phone: use this remote instead",
+        value = "Show code",
+        hint = "Only if the code doesn't cover this screen",
+        onClick = { LiveTv.pair(context, step.tv) },
+        modifier = Modifier.focusRequester(first),
+    )
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
 @Composable
 private fun EnterCode(step: LiveTvStep.Code) {
     val context = LocalContext.current
     var typed by remember(step) { mutableStateOf("") }
     val first = remember { FocusRequester() }
+    if (step.checking) {
+        Say("Checking the code…")
+        return
+    }
+    if (step.over) {
+        Say(step.problem.orEmpty(), Color(0xFFFFC35C))
+        SettingItem(title = "Start again", value = "New code", hint = "OK to go back a step", onClick = { LiveTv.choose(step.tv) }, modifier = Modifier.focusRequester(first))
+        LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+        return
+    }
     Say("Type the 6-character code that ${step.tv.name} is showing.")
     BasicText(
         typed.padEnd(6, '–').toList().joinToString("  "),

@@ -1,6 +1,7 @@
 package uk.jon.launcher
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -23,8 +24,11 @@ data class FoundTv(val name: String, val host: String)
 /** Where setting up the Live TV tile has got to. */
 sealed interface LiveTvStep {
     data object Choose : LiveTvStep
+    /** TV chosen, its code not asked for yet: time to get the phone page open, before the TV's code covers this screen. */
+    data class Ready(val tv: FoundTv) : LiveTvStep
     data class Connecting(val tv: FoundTv) : LiveTvStep
-    data class Code(val tv: FoundTv, val problem: String? = null) : LiveTvStep
+    /** [over] when this attempt can't go on and needs a new code from the TV. */
+    data class Code(val tv: FoundTv, val problem: String? = null, val checking: Boolean = false, val over: Boolean = false) : LiveTvStep
     /** Paired; finding out which command this TV understands. [sent] once it has been tried. */
     data class Try(val tv: FoundTv, val way: Int, val sent: Boolean = false, val problem: String? = null, val opened: String? = null) : LiveTvStep
     data class Done(val tv: FoundTv) : LiveTvStep
@@ -88,6 +92,42 @@ object LiveTv {
         thread { old?.close() }
     }
 
+    fun choose(tv: FoundTv) {
+        step = LiveTvStep.Ready(tv)
+    }
+
+    /** The phone page for this setup; its address, or null if there isn't one (no network). */
+    fun openPhonePage(context: Context): Pair<PhonePage, String>? {
+        val app = context.applicationContext
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        val ip = connectivity.getLinkProperties(connectivity.activeNetwork)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address } ?: return null
+        val page = PhonePage(
+            page = ::phoneContent,
+            start = {
+                when (val s = step) {
+                    is LiveTvStep.Ready -> pair(app, s.tv)
+                    is LiveTvStep.Code -> pair(app, s.tv)
+                    else -> Unit
+                }
+            },
+            code = { enterCode(app, it) },
+        )
+        val port = page.open() ?: return null
+        return page to PhonePage.address(ip, port)
+    }
+
+    private fun phoneContent(): PhonePage.Content = when (val s = step) {
+        LiveTvStep.Choose -> PhonePage.Content("Live TV", "Choose the TV on the TV screen first.", waiting = true)
+        is LiveTvStep.Ready -> PhonePage.Content("Live TV", "${s.tv.name} will show a 6-character code. You'll type it here.", button = "Show the code")
+        is LiveTvStep.Connecting -> PhonePage.Content("One moment…", "Asking ${s.tv.name} for its code.", waiting = true)
+        is LiveTvStep.Code -> when {
+            s.checking -> PhonePage.Content("One moment…", "Checking the code.", waiting = true)
+            s.over -> PhonePage.Content("That didn't work", s.problem.orEmpty(), button = "Show a new code")
+            else -> PhonePage.Content("Type the code on the TV", s.problem ?: "Leave the code showing on the TV until it's done.", askCode = true)
+        }
+        is LiveTvStep.Try, is LiveTvStep.Done -> PhonePage.Content("Paired", "You've finished with the phone. Press Home on the box's remote and carry on there.")
+    }
+
     /** Asks [tv] to show its code. */
     fun pair(context: Context, tv: FoundTv) {
         step = LiveTvStep.Connecting(tv)
@@ -100,7 +140,7 @@ object LiveTv {
                 step = LiveTvStep.Code(tv)
             } catch (e: Exception) {
                 Log.w(TAG, "Pairing with ${tv.name} didn't start", e)
-                step = LiveTvStep.Code(tv, "The TV didn't answer. Press Back and choose it again.")
+                step = LiveTvStep.Code(tv, "The TV didn't answer. Is it switched on?", over = true)
             }
         }
     }
@@ -109,6 +149,7 @@ object LiveTv {
     fun enterCode(context: Context, code: String) {
         val tv = (step as? LiveTvStep.Code)?.tv ?: return
         val p = pairing ?: return
+        step = LiveTvStep.Code(tv, checking = true)
         thread(name = "live-tv-code") {
             try {
                 p.finish(code.trim().uppercase())
@@ -120,7 +161,7 @@ object LiveTv {
                 step = LiveTvStep.Code(tv, "That's not the code on the TV. Try again.")
             } catch (e: Exception) {
                 Log.w(TAG, "Pairing with ${tv.name} failed", e)
-                step = LiveTvStep.Code(tv, "The TV stopped waiting. Press Back and choose it again.")
+                step = LiveTvStep.Code(tv, "The TV stopped waiting for this code.", over = true)
             }
         }
     }
