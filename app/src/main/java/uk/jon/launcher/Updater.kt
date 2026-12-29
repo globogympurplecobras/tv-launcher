@@ -77,10 +77,7 @@ object Updater {
         if (!force && System.currentTimeMillis() - last < CHECK_EVERY_MS) return
         if (force) status = UpdateStatus.Checking
         try {
-            val text = Net.get(SITE + "latest.json", mapOf("Cache-Control" to "no-cache"))
-            val info = parse(text)
-            prefs.edit().putLong("update_checked_at", System.currentTimeMillis()).apply()
-            File(context.filesDir, "update.json").writeText(text)
+            val info = fetchLatest(context)
             status = if (info.versionCode > installedCode(context)) UpdateStatus.Available(info) else UpdateStatus.UpToDate
         } catch (e: Exception) {
             // A failed background check keeps whatever was showing; a manual one says what went wrong.
@@ -89,16 +86,32 @@ object Updater {
         }
     }
 
+    private fun fetchLatest(context: Context): UpdateInfo {
+        val text = Net.get(SITE + "latest.json", mapOf("Cache-Control" to "no-cache"))
+        val info = parse(text)
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit().putLong("update_checked_at", System.currentTimeMillis()).apply()
+        File(context.filesDir, "update.json").writeText(text)
+        return info
+    }
+
     /** Settings → Updates pressed: install a waiting update, or check again. Blocking (download). */
     fun press(context: Context) {
-        val info = when (val s = status) {
+        val waiting = when (val s = status) {
             is UpdateStatus.Available -> s.info
             is UpdateStatus.Failed -> s.info
             is UpdateStatus.Downloading, is UpdateStatus.Installing, UpdateStatus.Checking -> return
             else -> null
         }
-        if (info == null) {
+        if (waiting == null) {
             check(context, force = true)
+            return
+        }
+        // The site only keeps the newest build, so the one found earlier may be gone: ask again first.
+        status = UpdateStatus.Checking
+        val info = runCatching { fetchLatest(context) }.getOrDefault(waiting)
+        if (info.versionCode <= installedCode(context)) {
+            status = UpdateStatus.UpToDate
             return
         }
         if (!context.packageManager.canRequestPackageInstalls() && openInstallPermission(context)) {

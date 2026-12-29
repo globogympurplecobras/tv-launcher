@@ -170,9 +170,6 @@ fun HomeScreen(
         val app = apps.firstOrNull { it.packageName == pkg }
         if (app != null || apps.isNotEmpty()) slot to app else null
     }
-    val tuner = inputs.firstOrNull { it.isTuner }
-    // Eight tiles instead of seven: they're a little smaller, so the shelf stays the same width.
-    val small = tuner != null
     val topFirst = remember { FocusRequester() }
     val firstDock = remember { FocusRequester() }
     val backTile = remember { FocusRequester() }
@@ -445,20 +442,9 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(if (dockFocused) 12.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // On a TV with an aerial, Live TV comes before the apps. Jumping to the dock still lands on the first app.
-                if (tuner != null) DockItem(
-                    expanded = dockFocused,
-                    label = "Live TV",
-                    app = null,
-                    glyph = null,
-                    liveTv = true,
-                    small = small,
-                    onClick = { onInput(tuner) },
-                )
                 favourites.forEachIndexed { index, (slot, app) ->
                     DockItem(
                         expanded = dockFocused,
-                        small = small,
                         label = app?.label ?: "+ Add app",
                         app = app,
                         glyph = if (app == null) DockGlyph.ADD else null,
@@ -472,7 +458,6 @@ fun HomeScreen(
                     label = "Search",
                     app = null,
                     glyph = DockGlyph.SEARCH,
-                    small = small,
                     onClick = onSearch,
                     modifier = Modifier.focusRequester(searchTile)
                         .then(if (favourites.isEmpty()) Modifier.focusRequester(firstDock) else Modifier),
@@ -482,7 +467,6 @@ fun HomeScreen(
                     label = "All apps",
                     app = null,
                     glyph = DockGlyph.ALL_APPS,
-                    small = small,
                     onClick = onAllApps,
                 )
                 DockItem(
@@ -490,7 +474,6 @@ fun HomeScreen(
                     label = "Settings",
                     app = null,
                     glyph = DockGlyph.SETTINGS,
-                    small = small,
                     onClick = onSettings,
                     badge = updateReady != null,
                 )
@@ -821,8 +804,6 @@ private val ShelfGlass = Color(0xC7080A10)
 private val ShelfTileWidth = 110.dp
 private val ShelfTileHeight = 66.dp
 private val ShelfWidth = 842.dp
-private val SmallTileWidth = 94.75.dp
-private val SmallTileHeight = 57.dp
 
 private enum class DockGlyph { ADD, SEARCH, ALL_APPS, SETTINGS, INPUT }
 
@@ -842,12 +823,11 @@ private fun DockItem(
     badge: Boolean = false,
     quickIcon: QuickIcon? = null,
     liveTv: Boolean = false,
-    small: Boolean = false,
 ) {
     FocusSurface(
         onClick = onClick,
         shape = if (expanded) RoundedCornerShape(12.dp) else RoundedCornerShape(50),
-        modifier = modifier.then(if (expanded) (if (small) Modifier.size(SmallTileWidth, SmallTileHeight) else Modifier.size(ShelfTileWidth, ShelfTileHeight)) else Modifier),
+        modifier = modifier.then(if (expanded) Modifier.size(ShelfTileWidth, ShelfTileHeight) else Modifier),
         background = if (expanded) Color(0x26FFFFFF) else Glass,
         onLongClick = onLongClick,
     ) {

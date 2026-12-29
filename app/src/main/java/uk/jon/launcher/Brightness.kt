@@ -4,6 +4,10 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
@@ -44,7 +48,49 @@ object TvBrightness {
  */
 class RemoteButtonService : AccessibilityService() {
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var volumeDirection = 0
+    private var volumeRepeats = 0
+
+    private val volumeRepeat = object : Runnable {
+        override fun run() {
+            if (volumeDirection == 0 || volumeRepeats >= MAX_REPEATS) return stopVolume()
+            volumeRepeats++
+            runCatching { getSystemService(AudioManager::class.java).adjustVolume(volumeDirection, AudioManager.FLAG_SHOW_UI) }
+            handler.postDelayed(this, REPEAT_EVERY_MS)
+        }
+    }
+
+    private fun stopVolume() {
+        volumeDirection = 0
+        volumeRepeats = 0
+        handler.removeCallbacks(volumeRepeat)
+    }
+
+    /**
+     * TCL's Android 11 changes the volume as soon as the button goes down, before this service is asked, and
+     * again when the press is handed back: two steps per press. So the press is kept, which leaves the TV's own
+     * step. Android doesn't repeat a kept button, so holding it is repeated here until it's let go.
+     */
+    private fun onVolume(event: KeyEvent, direction: Int): Boolean {
+        when {
+            event.action != KeyEvent.ACTION_DOWN -> stopVolume()
+            event.repeatCount == 0 -> {
+                stopVolume()
+                volumeDirection = direction
+                handler.postDelayed(volumeRepeat, HOLD_MS)
+            }
+        }
+        return true
+    }
+
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (KEEPS_VOLUME) {
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) return onVolume(event, AudioManager.ADJUST_RAISE)
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return onVolume(event, AudioManager.ADJUST_LOWER)
+            // Any other button ends a hold, in case the TV never reported the volume button being let go.
+            stopVolume()
+        }
         val pressed = event.action == KeyEvent.ACTION_UP && !event.isCanceled
         return when {
             event.keyCode == GEAR_KEY || event.scanCode == GEAR_SCAN -> {
@@ -71,7 +117,12 @@ class RemoteButtonService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() = stopVolume()
+
+    override fun onDestroy() {
+        stopVolume()
+        super.onDestroy()
+    }
 
     private companion object {
         const val TAG = "RemoteButtons"
@@ -80,5 +131,12 @@ class RemoteButtonService : AccessibilityService() {
         const val GEAR_SCAN = 561
         const val TV_KEY = 4001
         const val BOOKMARK_KEY = 4090
+
+        /** Only the firmware that doubles the volume; anywhere else, keeping the press would stop it working. */
+        val KEEPS_VOLUME = Build.VERSION.SDK_INT == 30 && Build.MANUFACTURER.equals("TCL", ignoreCase = true)
+        const val HOLD_MS = 450L
+        const val REPEAT_EVERY_MS = 80L
+        // A safety stop (about 5 seconds), so the volume can't run away if letting go is missed.
+        const val MAX_REPEATS = 60
     }
 }

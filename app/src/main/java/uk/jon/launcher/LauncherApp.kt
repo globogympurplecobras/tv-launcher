@@ -1,5 +1,9 @@
 package uk.jon.launcher
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
@@ -32,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +142,28 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var inputs by remember { mutableStateOf<List<TvSource>>(emptyList()) }
     var mirroring by remember { mutableStateOf<Boolean?>(null) }
     var quickSettings by remember { mutableStateOf<List<QuickSetting>>(emptyList()) }
+    // Apps installed or removed while the launcher is open (from the Mac, or remotely from the Play Store).
+    var appsTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                appsTick++
+            }
+        }
+        val changes = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        context.registerReceiver(receiver, changes)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    LaunchedEffect(appsTick) {
+        if (appsTick == 0) return@LaunchedEffect
+        delay(700)   // an app update sends "removed" then "added"; read the list once, after both
+        apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
+    }
     LaunchedEffect(resumeTick) {
         apps = withContext(Dispatchers.IO) { AppRepository.load(context) }
         inputs = withContext(Dispatchers.IO) { TvInputs.load(context) }
