@@ -51,6 +51,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -60,6 +61,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -151,6 +153,21 @@ private val DefaultTiles = listOf(
     SimpleTile("com.disney.disneyplus", "Disney+"),
     SimpleTile("com.wbd.stream", "HBO Max"),
     SimpleTile("com.apple.atve.androidtv.appletv", "Apple TV"),
+)
+
+/**
+ * Sharper artwork than the apps' own banners (mostly 320 x 180), supplied by Jon (29 Dec 2026). Each has two
+ * crops: one for eight tiles and a wider one for six. Any other app uses its own banner.
+ */
+private val TileLogos = mapOf(
+    "bbc.iplayer.android" to (R.drawable.logo_iplayer to R.drawable.logo_iplayer_wide),
+    "air.ITVMobilePlayer" to (R.drawable.logo_itvx to R.drawable.logo_itvx_wide),
+    "com.channel4.ondemand" to (R.drawable.logo_channel4 to R.drawable.logo_channel4_wide),
+    "com.netflix.ninja" to (R.drawable.logo_netflix to R.drawable.logo_netflix_wide),
+    "com.amazon.amazonvideo.livingroom" to (R.drawable.logo_prime to R.drawable.logo_prime_wide),
+    "com.disney.disneyplus" to (R.drawable.logo_disney to R.drawable.logo_disney_wide),
+    "com.wbd.stream" to (R.drawable.logo_hbomax to R.drawable.logo_hbomax_wide),
+    "com.apple.atve.androidtv.appletv" to (R.drawable.logo_appletv to R.drawable.logo_appletv_wide),
 )
 
 private object SimpleTiles {
@@ -447,6 +464,7 @@ private fun SimpleHome(
                             onChange = { onChange(i) },
                             labelSize = if (columns > 3) 21 else 24,
                             fullLogo = fullLogo,
+                            wide = columns <= 3,
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(focus[i])
@@ -541,6 +559,7 @@ private fun BigTile(
     onChange: () -> Unit,
     labelSize: Int,
     fullLogo: Boolean,
+    wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -557,7 +576,8 @@ private fun BigTile(
             .shadow(if (focused) 18.dp else 0.dp, shape, clip = false)
             .clip(shape)
             .background(if (focused) Color(0xE60A0C12) else Color(0x9E0A0C12))
-            .then(if (focused) Modifier.border(4.dp, Color.White, shape) else Modifier)
+            // White outline with a dark line inside it, so it also shows on logos with a white background.
+            .then(if (focused) Modifier.border(4.dp, Color.White, shape).border(8.dp, Color(0xFF0A0C12), shape) else Modifier)
             .onFocusChanged {
                 focused = it.isFocused
                 if (!it.isFocused) pressed = false
@@ -585,15 +605,17 @@ private fun BigTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
-        val banner = app?.banner
+        val own = app?.let { TileLogos[it.packageName] }
+        // The small logo above a name is banner-shaped, so it uses the wider crop.
+        val banner = if (own != null) ImageBitmap.imageResource(if (wide || !fullLogo) own.second else own.first) else app?.banner
         if (fullLogo && banner != null) {
             // Fills the whole tile; the edges of the logo artwork (usually plain colour) may be trimmed.
-            Image(banner, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Image(banner, contentDescription = label, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium, modifier = Modifier.fillMaxSize())
             return@Column
         }
         val logo = Modifier.clip(RoundedCornerShape(10.dp))
         when {
-            app?.banner != null -> Image(app.banner, contentDescription = null, contentScale = ContentScale.Crop, modifier = logo.size(121.dp, 68.dp))
+            banner != null -> Image(banner, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium, modifier = logo.size(121.dp, 68.dp))
             app?.icon != null -> Image(app.icon, contentDescription = null, modifier = logo.size(64.dp))
         }
         BasicText(

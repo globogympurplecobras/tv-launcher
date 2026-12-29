@@ -107,6 +107,7 @@ jobs:
           stub bbc.iplayer.android "Test one" "#8a2050" banner
           stub com.netflix.ninja "Test two" "#205080" banner
           stub com.disney.disneyplus "Test icon" "#207050" icon
+          for p in air.ITVMobilePlayer com.channel4.ondemand com.amazon.amazonvideo.livingroom com.wbd.stream com.apple.atve.androidtv.appletv; do stub $p "Test ${p##*.}" "#555555" icon; done
           P=uk.jon.launcher.simple
           key() { for k in "$@"; do adb shell input keyevent "$k"; sleep 1; done; sleep 1; }
           adb logcat -c
@@ -114,7 +115,7 @@ jobs:
           sleep 10; shot 1-names-eight
           adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "::error::Simple TV did not open"; exit 1; }
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 2-settings
-          key BACK; shot 3-full-eight
+          key BACK; shot 3-full-eight; key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; shot 3b-light-tile; key DPAD_LEFT DPAD_LEFT DPAD_LEFT
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER BACK; shot 4-full-six
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
           key DPAD_RIGHT DPAD_CENTER BACK; shot 6-tile-changed
