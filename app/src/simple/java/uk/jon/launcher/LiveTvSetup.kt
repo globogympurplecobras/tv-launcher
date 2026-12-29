@@ -134,7 +134,10 @@ private fun TryIt(step: LiveTvStep.Try, onKept: () -> Unit) {
                 "Press OK, and the TV should switch to its own channels. Give it a few seconds, then press Home to come back here."
         )
         SettingItem(title = "Switch to live TV", value = "Try it", hint = "Then press Home", onClick = { LiveTv.tryWay(context, step.tv, step.way) }, modifier = Modifier.focusRequester(first))
-        if (step.problem != null) Say(step.problem, Color(0xFFFFC35C))
+        if (step.problem != null) {
+            SettingItem(title = "Skip this way", value = "Next", hint = "Try another way", onClick = { LiveTv.nextWay(step.tv, step.way) })
+            Say(step.problem, Color(0xFFFFC35C))
+        }
     } else {
         Say("Did the TV switch to live TV? (Way ${step.way + 1} of ${LiveTv.wayCount})" + if (step.opened != null) "\nThe TV says it's showing: ${step.opened}" else "")
         SettingItem(

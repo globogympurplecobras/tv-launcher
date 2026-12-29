@@ -42,8 +42,9 @@ object LiveTv {
     /** TVs differ in what they listen to, so setup goes through these until one works. */
     private val ways = listOf(
         TvCommand.Link("content://android.media.tv/channel"),   // "show the TV channels", Android's standard link
-        TvCommand.Link("app://com.tcl.tv/epg"),                 // TCL's Freeview app, by the link it accepts (65C835K)
-        TvCommand.Link("market://launch?id=com.tcl.tv"),        // the same app, through the Play Store
+        // TCL 65C835K: without the aerial's own id, its TV app opens "Streaming Channels" instead.
+        TvCommand.Link("content://android.media.tv/channel?input=com.tcl.tvinput%2F.TDTVInputService%2FHW1413742848"),
+        TvCommand.Link("app://com.tcl.tv/epg"),                 // TCL's own guide, on the aerial (Back shows the channel)
         TvCommand.Key(170),                                     // TV button
         TvCommand.Key(236),                                     // digital aerial button
         TvCommand.Key(242),                                     // aerial / cable button
@@ -136,7 +137,9 @@ object LiveTv {
                 }
                 .onFailure {
                     Log.w(TAG, "way $way failed", it)
-                    step = LiveTvStep.Try(tv, way, sent = false, problem = "Couldn't reach the TV. Is it on the same Wi-Fi?")
+                    step = LiveTvStep.Try(tv, way, sent = false, problem =
+                        if (it is TvRefusedException) "This TV doesn't understand way ${way + 1}. Try the next one."
+                        else "Couldn't reach the TV. Is it switched on, and on the same Wi-Fi?")
                 }
         }
     }

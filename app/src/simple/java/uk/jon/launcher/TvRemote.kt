@@ -204,6 +204,9 @@ private class Link(identity: RemoteIdentity, host: String, port: Int, timeoutMs:
 
 class WrongCodeException : IOException("That code isn't right")
 
+/** The TV is there, but wouldn't do what it was asked. */
+class TvRefusedException : IOException("The TV refused the command")
+
 /** One pairing attempt. [start] makes the TV show its code; [finish] sends the code back. Both block. */
 class TvPairing(private val identity: RemoteIdentity, private val host: String, private val name: String, private val port: Int = 6467) : Closeable {
     private var link: Link? = null
@@ -297,7 +300,7 @@ object TvRemote {
                 // Time up, or the TV has hung up: either way it has had the command.
                 val m = try { link.receive() } catch (e: IOException) { break }
                 m.message(20)?.let { app = appName(it) ?: app }
-                m.message(3)?.let { throw IOException("The TV refused the command") }
+                m.message(3)?.let { throw TvRefusedException() }
                 answer(link, m) { features }
             }
             return app
