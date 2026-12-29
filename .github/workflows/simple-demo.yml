@@ -61,9 +61,13 @@ jobs:
   try-it:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions: {}
+    timeout-minutes: 25
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
       - uses: actions/download-artifact@v4
         with:
           name: simple-tv-apk
@@ -114,10 +118,10 @@ jobs:
           adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity
           sleep 10; shot 1-names-eight
           adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "::error::Simple TV did not open"; exit 1; }
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 2-settings
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 2-settings
           key BACK; shot 3-full-eight; key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; shot 3b-light-tile; key DPAD_LEFT DPAD_LEFT DPAD_LEFT
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER BACK; shot 4-full-six
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER BACK; shot 4-full-six
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
           key DPAD_RIGHT DPAD_CENTER BACK; shot 6-tile-changed
           key BACK; shot 7-left
           # Only a home screen once it has been switched on (as scripts/simple-home.sh does).
@@ -138,6 +142,27 @@ jobs:
           shot 10-after-restart
           adb shell svc wifi disable; adb shell svc data disable; sleep 45; shot 11-no-internet
           adb shell svc wifi enable; adb shell svc data enable; sleep 25; shot 12-internet-back
+          # Live TV, against a stand-in TV on this machine (test/fake_tv.py). It shows as 10.0.2.2 from the emulator.
+          sudo pip install -q --break-system-packages androidtvremote2 pyOpenSSL
+          python3 repo/test/fake_tv.py > tv.log 2>&1 &
+          sleep 3
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; sleep 3; shot 13-live-tv-looking
+          adb shell am start -n $P/uk.jon.launcher.SimpleActivity --es live_tv_host 10.0.2.2 --es live_tv_name TestTV; sleep 4; shot 14-live-tv-code
+          CODE=$(grep '^CODE' tv.log | tail -1 | cut -d' ' -f2); echo "code: $CODE"
+          # Typed on the on-screen keypad (0-7 above, 8-F below), as with the remote.
+          AT=0; for c in $(echo "$CODE" | fold -w1); do
+            N=$((16#$c)); while [ $((AT % 8)) -gt 0 ]; do adb shell input keyevent DPAD_LEFT; AT=$((AT - 1)); done
+            if [ $((N / 8)) -gt $((AT / 8)) ]; then adb shell input keyevent DPAD_DOWN; elif [ $((N / 8)) -lt $((AT / 8)) ]; then adb shell input keyevent DPAD_UP; fi
+            for i in $(seq 1 $((N % 8))); do adb shell input keyevent DPAD_RIGHT; done; AT=$N; adb shell input keyevent DPAD_CENTER; sleep 0.3
+          done
+          sleep 3; grep -q '^PAIRED' tv.log || { cat tv.log; shot fail; echo "::error::Pairing with the stand-in TV failed"; exit 1; }
+          shot 15-live-tv-try
+          key DPAD_CENTER; sleep 5; key HOME; shot 16-live-tv-asked
+          key DPAD_CENTER; shot 17-live-tv-done
+          key HOME; shot 18-live-tv-tile
+          B=$(grep -c '^COMMAND' tv.log || true); key DPAD_CENTER; sleep 3; shot 19-live-tv-pressed
+          [ "$(grep -c '^COMMAND' tv.log)" -gt "$B" ] || { cat tv.log; echo "::error::The Live TV tile sent nothing"; exit 1; }
+          cat tv.log; adb logcat -d | grep LiveTv | tail -20
           echo "crashes:"; adb logcat -d -b crash | tee crash.txt
           for f in shots/*.png; do
             convert "$f" -resize 960x -quality 80 "${f%.png}.jpg"

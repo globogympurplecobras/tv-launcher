@@ -125,6 +125,15 @@ class SimpleActivity : ComponentActivity() {
         if (intent?.hasExtra("test_updates") == true) {
             SimpleUpdates.setTestDevice(this, intent.getBooleanExtra("test_updates", false))
         }
+        // Live TV setup from the Mac: a TV that doesn't show up by itself, or its code (scripts/live-tv.sh).
+        intent?.getStringExtra("live_tv_host")?.let { 
+            LiveTv.pair(this, FoundTv(intent.getStringExtra("live_tv_name") ?: "TV", it))
+            intent.removeExtra("live_tv_host")   // once only, not again if Android reopens the screen
+        }
+        intent?.getStringExtra("live_tv_code")?.let { 
+            LiveTv.enterCode(this, it)
+            intent.removeExtra("live_tv_code")
+        }
         // Offers Simple TV to Android as a home screen; the Mac then chooses it. On only: nothing can take it away this way.
         if (intent?.getBooleanExtra("offer_home", false) == true) {
             packageManager.setComponentEnabledSetting(
@@ -192,19 +201,39 @@ private object SimpleTiles {
         if (pkg == null) default else SimpleTile(pkg, prefs(context).getString("label_$i", null) ?: pkg)
     }
 
+    /** Live TV goes first and the rest move along one (the eighth waits off screen); turned off, they move back. */
+    fun setLiveTv(context: Context, on: Boolean): List<SimpleTile> {
+        val now = load(context)
+        val others = now.filter { it.packageName != LiveTv.TILE }
+        val next = if (on) {
+            others.getOrNull(DefaultTiles.size - 1)?.let { prefs(context).edit().putString("waiting", it.packageName).putString("waiting_label", it.label).apply() }
+            (listOf(SimpleTile(LiveTv.TILE, "Live TV")) + others).take(DefaultTiles.size)
+        } else {
+            val waiting = prefs(context).getString("waiting", null)?.let { SimpleTile(it, prefs(context).getString("waiting_label", null) ?: it) }
+            val spare = (listOfNotNull(waiting) + DefaultTiles).filter { t -> others.none { it.packageName == t.packageName } }
+            (others + spare).take(DefaultTiles.size)
+        }
+        save(context, next)
+        return next
+    }
+
     fun set(context: Context, slot: Int, tile: SimpleTile): List<SimpleTile> {
         val now = load(context).toMutableList()
         val other = now.indexOfFirst { it.packageName == tile.packageName }
         // Already on another tile: the two swap places.
         if (other >= 0) now[other] = now[slot]
         now[slot] = tile
+        save(context, now)
+        return now
+    }
+
+    private fun save(context: Context, tiles: List<SimpleTile>) {
         prefs(context).edit().apply {
-            now.forEachIndexed { i, t ->
+            tiles.forEachIndexed { i, t ->
                 putString("tile_$i", t.packageName)
                 putString("label_$i", t.label)
             }
         }.apply()
-        return now
     }
 }
 
@@ -221,6 +250,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
     var fullLogo by remember { mutableStateOf(SimpleTiles.fullLogo(context)) }
     var showSettings by remember { mutableStateOf(false) }
     var showAllApps by remember { mutableStateOf(false) }
+    var showLiveTv by remember { mutableStateOf(false) }
     var lastTile by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -238,8 +268,12 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
 
     // The Home button always comes back to the tiles.
     LaunchedEffect(homeTick) {
+        // Except while setting up Live TV: the TV may have switched away or covered this screen, and Home is the way back.
+        val step = LiveTv.step
+        if (showLiveTv && (step is LiveTvStep.Code || (step is LiveTvStep.Try && step.sent))) return@LaunchedEffect
         choosing = null
         showAllApps = false
+        showLiveTv = false
         showSettings = false
     }
 
@@ -283,10 +317,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
 
     // Back from a list of apps returns to where it was opened: Settings or the tiles. As the home screen,
     // Back on the tiles does nothing (there's nowhere to go back to).
-    BackHandler(enabled = isHome || choosing != null || showAllApps || showSettings) {
+    BackHandler(enabled = isHome || choosing != null || showAllApps || showLiveTv || showSettings) {
         when {
             choosing != null -> choosing = null
             showAllApps -> showAllApps = false
+            showLiveTv -> if (LiveTv.step is LiveTvStep.Choose || LiveTv.step is LiveTvStep.Done) showLiveTv = false else LiveTv.startAgain()
             else -> showSettings = false
         }
     }
@@ -314,10 +349,22 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
                 apps = apps ?: emptyList(),
                 onLaunch = { AppRepository.launch(context, it) },
             )
+        } else if (showLiveTv) {
+            LiveTvSetup(
+                tileOn = tiles.any { it.packageName == LiveTv.TILE },
+                onTile = {
+                    tiles = SimpleTiles.setLiveTv(context, it)
+                    lastTile = 0
+                },
+            )
         } else if (showSettings) {
             SimpleSettings(
                 onAllApps = { showAllApps = true },
                 onDeviceSettings = { openDeviceSettings(context) },
+                onLiveTv = {
+                    LiveTv.openSetup(context)
+                    showLiveTv = true
+                },
                 count = count,
                 fullLogo = fullLogo,
                 onFullLogo = {
@@ -344,6 +391,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
                 onOpen = { i ->
                     lastTile = i
                     val tile = tiles[i]
+                    if (tile.packageName == LiveTv.TILE) {
+                        message = "Switching to live TV…"
+                        thread { message = LiveTv.show(context) ?: "Press Home to come back here" }
+                        return@SimpleHome
+                    }
                     val installed = apps?.any { it.packageName == tile.packageName }
                     val opened = when (installed) {
                         null -> return@SimpleHome
@@ -459,7 +511,8 @@ private fun SimpleHome(
                         BigTile(
                             label = tiles[i].label,
                             app = app,
-                            missing = apps != null && app == null,
+                            liveTv = tiles[i].packageName == LiveTv.TILE,
+                            missing = apps != null && app == null && tiles[i].packageName != LiveTv.TILE,
                             onOpen = { onOpen(i) },
                             onChange = { onChange(i) },
                             labelSize = if (columns > 3) 21 else 24,
@@ -506,6 +559,7 @@ private fun SimpleSettings(
     onUpdate: () -> Unit,
     onAllApps: () -> Unit,
     onDeviceSettings: () -> Unit,
+    onLiveTv: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
     Column(
@@ -526,6 +580,8 @@ private fun SimpleSettings(
             modifier = Modifier.focusRequester(first),
         )
         SettingItem(title = "TV settings", value = "Open", hint = "Wi-Fi, sound, remote and more", onClick = onDeviceSettings)
+        val context = LocalContext.current
+        SettingItem(title = "Live TV", value = remember { LiveTv.chosen(context)?.name } ?: "Not set up", hint = "A tile for the TV's own channels", onClick = onLiveTv)
         SettingItem(
             title = "Tiles on screen",
             value = "$count",
@@ -554,6 +610,7 @@ private const val CHANGE_HOLD_MS = 3000L
 private fun BigTile(
     label: String,
     app: AppEntry?,
+    liveTv: Boolean,
     missing: Boolean,
     onOpen: () -> Unit,
     onChange: () -> Unit,
@@ -575,7 +632,7 @@ private fun BigTile(
             }
             .shadow(if (focused) 18.dp else 0.dp, shape, clip = false)
             .clip(shape)
-            .background(if (focused) Color(0xE60A0C12) else Color(0x9E0A0C12))
+            .background(if (liveTv && fullLogo) Color(0xFF1F5FA8) else if (focused) Color(0xE60A0C12) else Color(0x9E0A0C12))
             // White outline with a dark line inside it, so it also shows on logos with a white background.
             .then(if (focused) Modifier.border(4.dp, Color.White, shape).border(8.dp, Color(0xFF0A0C12), shape) else Modifier)
             .onFocusChanged {
@@ -615,6 +672,7 @@ private fun BigTile(
         }
         val logo = Modifier.clip(RoundedCornerShape(10.dp))
         when {
+            liveTv -> LiveTvPicture(Modifier.size(121.dp, 60.dp))
             banner != null -> Image(banner, contentDescription = null, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium, modifier = logo.size(121.dp, 68.dp))
             app?.icon != null -> Image(app.icon, contentDescription = null, modifier = logo.size(64.dp))
         }
