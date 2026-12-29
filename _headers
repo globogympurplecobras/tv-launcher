@@ -1,0 +1,6 @@
+/latest.json
+  Cache-Control: no-cache
+/test/latest.json
+  Cache-Control: no-cache
+/*.apk
+  Content-Type: application/vnd.android.package-archive
