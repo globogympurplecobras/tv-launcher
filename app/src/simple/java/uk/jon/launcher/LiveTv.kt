@@ -26,7 +26,7 @@ sealed interface LiveTvStep {
     data class Connecting(val tv: FoundTv) : LiveTvStep
     data class Code(val tv: FoundTv, val problem: String? = null) : LiveTvStep
     /** Paired; finding out which command this TV understands. [sent] once it has been tried. */
-    data class Try(val tv: FoundTv, val way: Int, val sent: Boolean = false, val problem: String? = null) : LiveTvStep
+    data class Try(val tv: FoundTv, val way: Int, val sent: Boolean = false, val problem: String? = null, val opened: String? = null) : LiveTvStep
     data class Done(val tv: FoundTv) : LiveTvStep
 }
 
@@ -42,11 +42,12 @@ object LiveTv {
     /** TVs differ in what they listen to, so setup goes through these until one works. */
     private val ways = listOf(
         TvCommand.Link("content://android.media.tv/channel"),   // "show the TV channels", Android's standard link
+        TvCommand.Link("app://com.tcl.tv/epg"),                 // TCL's Freeview app, by the link it accepts (65C835K)
+        TvCommand.Link("market://launch?id=com.tcl.tv"),        // the same app, through the Play Store
         TvCommand.Key(170),                                     // TV button
         TvCommand.Key(236),                                     // digital aerial button
         TvCommand.Key(242),                                     // aerial / cable button
         TvCommand.Key(172),                                     // guide button
-        TvCommand.Link("market://launch?id=com.tcl.tv"),        // TCL's Freeview app by name
     )
     val wayCount get() = ways.size
 
@@ -128,7 +129,11 @@ object LiveTv {
         step = LiveTvStep.Try(tv, way, sent = true)
         thread(name = "live-tv-try") {
             runCatching { TvRemote.send(identity(context), tv.host, ways[way], watchMs = 4_000) }
-                .onSuccess { Log.i(TAG, "way $way (${ways[way]}) sent; on the TV's screen now: $it") }
+                .onSuccess { app ->
+                    Log.i(TAG, "way $way (${ways[way]}) sent; on the TV's screen now: $app")
+                    // Unless the question has been answered already.
+                    if (step == LiveTvStep.Try(tv, way, sent = true)) step = LiveTvStep.Try(tv, way, sent = true, opened = app)
+                }
                 .onFailure {
                     Log.w(TAG, "way $way failed", it)
                     step = LiveTvStep.Try(tv, way, sent = false, problem = "Couldn't reach the TV. Is it on the same Wi-Fi?")
