@@ -228,15 +228,29 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
 
     // After a restart the tiles are up before the Wi-Fi is: fetch the weather as soon as it connects.
     var netTick by remember { mutableIntStateOf(0) }
+    var online by remember { mutableStateOf(true) }
     DisposableEffect(Unit) {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        online = connectivity.activeNetwork != null
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                online = true
                 netTick += 1
+            }
+
+            override fun onLost(network: Network) {
+                online = false
             }
         }
         connectivity.registerDefaultNetworkCallback(callback)
         onDispose { connectivity.unregisterNetworkCallback(callback) }
+    }
+
+    // Says so in plain words when the internet has been gone for a while (not for a brief drop, or while starting up).
+    var offline by remember { mutableStateOf(false) }
+    LaunchedEffect(online) {
+        if (!online) delay(30_000)
+        offline = !online
     }
 
     // Look for a newer Simple TV (at most every 6 hours).
@@ -309,7 +323,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
                 apps = apps,
                 fullLogo = fullLogo,
                 startAt = lastTile.coerceAtMost(count - 1),
-                message = message,
+                message = message ?: if (offline) "No internet. Go to Settings, then TV settings" else null,
                 onOpen = { i ->
                     lastTile = i
                     val tile = tiles[i]

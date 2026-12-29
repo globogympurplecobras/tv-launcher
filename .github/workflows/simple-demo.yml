@@ -135,6 +135,8 @@ jobs:
           for i in $(seq 1 90); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 25; front || { shot fail; echo "::error::Simple TV wasn't on screen after a restart"; exit 1; }
           shot 10-after-restart
+          adb shell svc wifi disable; adb shell svc data disable; sleep 45; shot 11-no-internet
+          adb shell svc wifi enable; adb shell svc data enable; sleep 25; shot 12-internet-back
           echo "crashes:"; adb logcat -d -b crash | tee crash.txt
           for f in shots/*.png; do
             convert "$f" -resize 960x -quality 80 "${f%.png}.jpg"
