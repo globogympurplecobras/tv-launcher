@@ -1,9 +1,11 @@
 name: Release Simple TV to the Streamer
 
-# Runs only when a tag such as simple-release-0.1.12 is pushed. Copies that exact test version, unchanged,
+# Runs only when a branch such as simple-release/0.1.16 (what Claude pushes, once Jon has said yes) or a tag
+# such as simple-release-0.1.16 (made on GitHub) appears. Copies that exact test version, unchanged,
 # to where the parents' Streamer looks. Refuses if it isn't the version currently in /test/.
 on:
   push:
+    branches: ["simple-release/*"]
     tags: ["simple-release-*"]
 
 jobs:
@@ -19,7 +21,7 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           REPO="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          P=updates-simple/public; WANT="${GITHUB_REF_NAME#simple-release-}"
+          P=updates-simple/public; WANT="${GITHUB_REF_NAME#simple-release[-/]}"
           git clone -q --depth 1 -b simple-site "$REPO" "$P"
           HAVE=$(jq -r .versionName "$P/test/latest.json")
           [ "$WANT" = "$HAVE" ] || { echo "::error::Asked to release $WANT, but the tested version is $HAVE."; exit 1; }
@@ -34,3 +36,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4 deploy
+      - name: Check it's really there
+        run: |
+          WANT="${GITHUB_REF_NAME#simple-release[-/]}"
+          for i in $(seq 1 18); do
+            curl -fsS "https://simpletv.buildlog.fyi/latest.json?t=$(date +%s)" -o live.json && [ "$(jq -r .versionName live.json)" = "$WANT" ] && break
+            sleep 10
+          done
+          cat live.json; [ "$(jq -r .versionName live.json)" = "$WANT" ]
+          curl -fsS "https://simpletv.buildlog.fyi/$(jq -r .apk live.json)" -o live.apk
+          echo "$(jq -r .sha256 live.json)  live.apk" | sha256sum -c
