@@ -184,5 +184,7 @@ private fun TryIt(step: LiveTvStep.Try, tileOn: Boolean, onTile: (Boolean) -> Un
     }
     // For when nothing works on this TV: the tile shouldn't stay there doing nothing.
     if (tileOn) SettingItem(title = "Hide the Live TV tile", value = "Turn off", hint = "Finishing setup brings it back", onClick = { onTile(false) })
+    // The box may have moved to another TV since: without this, there's no way off this page.
+    SettingItem(title = "Set up again", value = "Start", hint = "If ${step.tv.name} isn't the right TV", onClick = { LiveTv.startAgain() })
     LaunchedEffect(step) { runCatching { first.requestFocus() } }
 }

@@ -173,6 +173,10 @@ jobs:
           key HOME; shot 18-live-tv-tile
           B=$(grep -c '^COMMAND' tv.log || true); key DPAD_CENTER; sleep 3; shot 19-live-tv-pressed
           [ "$(grep -c '^COMMAND' tv.log)" -gt "$B" ] || { cat tv.log; echo "::error::The Live TV tile sent nothing"; exit 1; }
+          # "It opens the wrong thing", then "Set up again" from there, must get back to choosing a TV.
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_CENTER; shot 20-live-tv-other-way
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 21-live-tv-start-again
+          $W/ | grep -q "Choose the TV on the TV screen first" || { echo "::error::Set up again didn't start again"; exit 1; }
           cat tv.log; adb logcat -d | grep LiveTv | tail -20
           echo "crashes:"; adb logcat -d -b crash | tee crash.txt
           for f in shots/*.png; do

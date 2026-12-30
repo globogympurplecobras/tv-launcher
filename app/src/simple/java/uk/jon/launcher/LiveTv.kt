@@ -178,7 +178,8 @@ object LiveTv {
                 }
                 .onFailure {
                     Log.w(TAG, "way $way failed", it)
-                    step = LiveTvStep.Try(tv, way, sent = false, problem =
+                    // Not if the person has moved on (answered, or started again with another TV) while it was trying.
+                    if (step == LiveTvStep.Try(tv, way, sent = true)) step = LiveTvStep.Try(tv, way, sent = false, problem =
                         if (it is TvRefusedException) "This TV doesn't understand way ${way + 1}. Try the next one."
                         else "Couldn't reach the TV. Is it switched on, and on the same Wi-Fi?")
                 }
