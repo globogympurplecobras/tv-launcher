@@ -8,6 +8,7 @@ import java.io.InputStream
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -157,19 +158,24 @@ internal class Proto {
 
 private fun Map<Int, Any>.message(field: Int): Map<Int, Any>? = (this[field] as? ByteArray)?.let { Proto.parse(it) }
 
-private class Link(identity: RemoteIdentity, host: String, port: Int, timeoutMs: Int) : Closeable {
+/** [step] is how far it had got, for the setup page to show. */
+class TvUnreachableException(val step: String, cause: Exception) : IOException("$step: ${cause.javaClass.simpleName} ${cause.message.orEmpty()}".trim(), cause)
+
+private class Link(identity: RemoteIdentity, host: String, port: Int, timeoutMs: Int, readMs: Int = timeoutMs) : Closeable {
     val socket: SSLSocket
 
     init {
         val plain = Socket()
+        var step = "connecting"
         try {
             plain.connect(InetSocketAddress(host, port), timeoutMs)
-            plain.soTimeout = timeoutMs
+            plain.soTimeout = readMs
+            step = "secure link"
             socket = identity.socketFactory().createSocket(plain, host, port, true) as SSLSocket
             socket.startHandshake()
         } catch (e: Exception) {
             plain.close()
-            throw e
+            throw TvUnreachableException(step, e)
         }
     }
 
@@ -274,14 +280,24 @@ object TvRemote {
      * With [watchMs], stays on that long and returns the app the TV says is on screen afterwards (null if it doesn't say).
      */
     fun send(identity: RemoteIdentity, host: String, command: TvCommand, watchMs: Long = 0, port: Int = 6466): String? {
-        Link(identity, host, port, 3_000).use { link ->
+        // Some TVs are slow to answer, so they get longer once connected; a TV that's off is still given up on quickly.
+        Link(identity, host, port, 3_000, readMs = 8_000).use { link ->
             var app: String? = null
             // Telling us which app is on screen comes with the "keyboard" feature, so that's asked for only when watching.
             var features = PING or KEY or POWER or APP_LINK or (if (watchMs > 0) IME else 0)
-            val giveUp = System.currentTimeMillis() + 6_000
+            val giveUp = System.currentTimeMillis() + 15_000
+            var agreed = false
             while (true) {
-                if (System.currentTimeMillis() > giveUp) throw IOException("The TV didn't get ready")
-                val m = link.receive()
+                if (System.currentTimeMillis() > giveUp) throw TvUnreachableException("getting ready", IOException("too slow"))
+                val m = try {
+                    link.receive()
+                } catch (e: SocketTimeoutException) {
+                    if (agreed) break   // it never said "ready", but everything before that went well: worth a try
+                    throw TvUnreachableException("getting ready", e)
+                } catch (e: IOException) {
+                    throw TvUnreachableException(if (agreed) "getting ready" else "first hello", e)
+                }
+                if (2 in m) agreed = true
                 m.message(20)?.let { app = appName(it) ?: app }
                 if (answer(link, m) { supported -> features = features and supported; features }) break
             }

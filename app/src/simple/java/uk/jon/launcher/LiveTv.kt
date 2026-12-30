@@ -171,6 +171,13 @@ object LiveTv {
         step = LiveTvStep.Try(tv, way, sent = true)
         thread(name = "live-tv-try") {
             runCatching { TvRemote.send(identity(context), tv.host, ways[way], watchMs = 4_000) }
+                .recoverCatching {
+                    if (it is TvRefusedException) throw it
+                    Log.w(TAG, "way $way failed, trying once more", it)
+                    // More plainly: without asking which app is on screen, which some TVs may not like.
+                    Thread.sleep(1_000)
+                    TvRemote.send(identity(context), tv.host, ways[way])
+                }
                 .onSuccess { app ->
                     Log.i(TAG, "way $way (${ways[way]}) sent; on the TV's screen now: $app")
                     // Unless the question has been answered already.
@@ -181,7 +188,7 @@ object LiveTv {
                     // Not if the person has moved on (answered, or started again with another TV) while it was trying.
                     if (step == LiveTvStep.Try(tv, way, sent = true)) step = LiveTvStep.Try(tv, way, sent = false, problem =
                         if (it is TvRefusedException) "This TV doesn't understand way ${way + 1}. Try the next one."
-                        else "Couldn't reach the TV. Is it switched on, and on the same Wi-Fi?")
+                        else "Couldn't reach the TV. Is it switched on, and on the same Wi-Fi?\nDetails: ${tv.host}, ${it.message ?: it.javaClass.simpleName}")
                 }
         }
     }
