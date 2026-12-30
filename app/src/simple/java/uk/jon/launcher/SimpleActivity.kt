@@ -253,6 +253,9 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
     var showSettings by remember { mutableStateOf(false) }
     var showAllApps by remember { mutableStateOf(false) }
     var showLiveTv by remember { mutableStateOf(false) }
+    var showHelp by remember { mutableStateOf(false) }
+    var helpTopic by remember { mutableStateOf<Int?>(null) }
+    var lastHelp by remember { mutableIntStateOf(0) }
     var lastTile by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -277,6 +280,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
         showAllApps = false
         showLiveTv = false
         showSettings = false
+        showHelp = false
     }
 
     // After a restart the tiles are up before the Wi-Fi is: fetch the weather as soon as it connects.
@@ -319,7 +323,7 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
 
     // Back from a list of apps returns to where it was opened: Settings or the tiles. As the home screen,
     // Back on the tiles does nothing (there's nowhere to go back to).
-    BackHandler(enabled = isHome || choosing != null || showAllApps || showLiveTv || showSettings) {
+    BackHandler(enabled = isHome || choosing != null || showAllApps || showLiveTv || showSettings || showHelp) {
         when {
             choosing != null -> choosing = null
             showAllApps -> showAllApps = false
@@ -328,8 +332,15 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
                 is LiveTvStep.Choose, is LiveTvStep.Done, is LiveTvStep.Try -> showLiveTv = false
                 else -> LiveTv.startAgain()
             }
+            showHelp && helpTopic != null -> helpTopic = null
+            showHelp -> showHelp = false
             else -> showSettings = false
         }
+    }
+
+    fun switchToLiveTv() {
+        message = "Switching to live TV…"
+        thread { message = LiveTv.show(context) ?: "Press Home to come back here" }
     }
 
     val phase = phaseFor(now)
@@ -385,6 +396,25 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
                 },
                 onTile = { choosing = it },
             )
+        } else if (showHelp) {
+            HelpScreen(
+                topic = helpTopic,
+                startAt = lastHelp,
+                onTopic = {
+                    if (it != null) lastHelp = it
+                    helpTopic = it
+                },
+                onAction = {
+                    when (it) {
+                        HelpAction.WIFI -> openWifiSettings(context)
+                        HelpAction.LIVE_TV -> {
+                            showHelp = false   // the tiles show how it went
+                            switchToLiveTv()
+                        }
+                    }
+                },
+                liveTvReady = remember { LiveTv.chosen(context) != null },
+            )
         } else {
             SimpleHome(
                 now = now,
@@ -393,13 +423,12 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
                 apps = apps,
                 fullLogo = fullLogo,
                 startAt = lastTile.coerceAtMost(count - 1),
-                message = message ?: if (offline) "No internet. Go to Settings, then TV settings" else null,
+                message = message ?: if (offline) "No internet. Press Help, below, for what to do" else null,
                 onOpen = { i ->
                     lastTile = i
                     val tile = tiles[i]
                     if (tile.packageName == LiveTv.TILE) {
-                        message = "Switching to live TV…"
-                        thread { message = LiveTv.show(context) ?: "Press Home to come back here" }
+                        switchToLiveTv()
                         return@SimpleHome
                     }
                     val installed = apps?.any { it.packageName == tile.packageName }
@@ -415,6 +444,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
                     choosing = i
                 },
                 onSettings = { showSettings = true },
+                onHelp = {
+                    helpTopic = null
+                    lastHelp = 0
+                    showHelp = true
+                },
             )
         }
     }
@@ -423,6 +457,11 @@ private fun SimpleApp(resumeTick: Int, keyTick: Int, homeTick: Int, isHome: Bool
 /** Wi-Fi, sound, remotes and so on. As the home screen, this is the way to them. */
 private fun openDeviceSettings(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+private fun openWifiSettings(context: Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { openDeviceSettings(context) }
 }
 
 private fun openStorePage(context: Context, packageName: String): Boolean = runCatching {
@@ -483,8 +522,10 @@ private fun SimpleHome(
     onOpen: (Int) -> Unit,
     onChange: (Int) -> Unit,
     onSettings: () -> Unit,
+    onHelp: () -> Unit,
 ) {
     val focus = remember { List(DefaultTiles.size) { FocusRequester() } }
+    val helpFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val columns = tiles.size / 2
     Box(Modifier.fillMaxSize().padding(horizontal = 48.dp)) {
@@ -527,8 +568,8 @@ private fun SimpleHome(
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(focus[i])
-                                // Down from anywhere in the bottom row reaches Settings.
-                                .then(if (i >= columns) Modifier.focusProperties { down = settingsFocus } else Modifier),
+                                // Down from anywhere in the bottom row reaches Help, with Settings to its right.
+                                .then(if (i >= columns) Modifier.focusProperties { down = helpFocus } else Modifier),
                         )
                     }
                 }
@@ -540,15 +581,27 @@ private fun SimpleHome(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp),
             style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium, shadow = SoftShadow),
         )
-        Pill(
-            if (!SimpleUpdates.automatic && Updater.status is UpdateStatus.Available) "Update ready" else "Settings",
-            onClick = onSettings,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 28.dp)
-                .focusRequester(settingsFocus)
-                .focusProperties { up = focus[tiles.size - 1] },
-        )
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Pill(
+                "Help",
+                onClick = onHelp,
+                modifier = Modifier.focusRequester(helpFocus).focusProperties {
+                    up = focus[tiles.size - 1]
+                    right = settingsFocus
+                },
+            )
+            Pill(
+                if (!SimpleUpdates.automatic && Updater.status is UpdateStatus.Available) "Update ready" else "Settings",
+                onClick = onSettings,
+                modifier = Modifier.focusRequester(settingsFocus).focusProperties {
+                    up = focus[tiles.size - 1]
+                    left = helpFocus
+                },
+            )
+        }
     }
     LaunchedEffect(Unit) { runCatching { focus[startAt].requestFocus() } }
 }

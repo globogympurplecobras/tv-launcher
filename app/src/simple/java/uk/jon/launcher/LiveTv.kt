@@ -216,7 +216,7 @@ object LiveTv {
             prefs(context).edit().putString("host", now.host).apply()
             return null
         }
-        return "Couldn't reach the TV. Use the TV's own remote"
+        return "Couldn't reach the TV. Press Help, below"
     }
 
     private fun find(context: Context, name: String, waitMs: Long): FoundTv? {

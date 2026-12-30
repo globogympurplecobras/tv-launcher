@@ -118,10 +118,10 @@ jobs:
           adb shell am start -W -n $P/uk.jon.launcher.SimpleActivity
           sleep 10; shot 1-names-eight
           adb shell dumpsys window | grep mCurrentFocus | grep -q "$P" || { echo "::error::Simple TV did not open"; exit 1; }
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 2-settings
+          key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 2-settings
           key BACK; shot 3-full-eight; key DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT; shot 3b-light-tile; key DPAD_LEFT DPAD_LEFT DPAD_LEFT
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER BACK; shot 4-full-six
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
+          key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER BACK; shot 4-full-six
+          key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 5-picker
           key DPAD_RIGHT DPAD_CENTER BACK; shot 6-tile-changed
           key BACK; shot 7-left
           # Only a home screen once it has been switched on (as scripts/simple-home.sh does).
@@ -134,8 +134,13 @@ jobs:
           adb shell am start -a android.settings.SETTINGS; sleep 4
           key HOME; sleep 3; front || { echo "::error::Home didn't show Simple TV"; shot fail; exit 1; }
           key BACK BACK; front || { echo "::error::Back left the home screen"; exit 1; }
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_CENTER; shot 8-all-apps
+          key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER DPAD_CENTER; shot 8-all-apps
           key HOME; shot 9-home-again
+          # Help: the list, an answer, back to the list, and the page to show on a video call.
+          key DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 9b-help; key DPAD_CENTER; shot 9c-help-answer
+          key BACK DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 9d-help-longest; key DPAD_CENTER
+          key $(for i in $(seq 9); do echo DPAD_DOWN; done) DPAD_CENTER; shot 9e-help-details; key BACK; shot 9f-help-end
+          key HOME; front || { echo "::error::Home didn't leave Help"; exit 1; }
           adb reboot; adb wait-for-device
           for i in $(seq 1 90); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 25; front || { shot fail; echo "::error::Simple TV wasn't on screen after a restart"; exit 1; }
@@ -146,7 +151,7 @@ jobs:
           sudo pip install -q --break-system-packages androidtvremote2 pyOpenSSL
           python3 repo/test/fake_tv.py > tv.log 2>&1 &
           sleep 3
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; sleep 3; shot 13-live-tv-looking
+          key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; sleep 3; shot 13-live-tv-looking
           adb shell am start -n $P/uk.jon.launcher.SimpleActivity --es live_tv_host 10.0.2.2 --es live_tv_name TestTV; sleep 4; shot 14-live-tv-ready
           # First with a "phone": the page the Streamer serves, wrong code then right one. Home mustn't lose it.
           adb forward tcp:8080 tcp:8080; W="curl -fsSL http://127.0.0.1:8080"
@@ -167,14 +172,14 @@ jobs:
           done
           sleep 3; [ $(grep -c '^PAIRED' tv.log) = 2 ] || { cat tv.log; shot fail; echo "::error::Pairing with the stand-in TV failed"; exit 1; }
           # Home, or leaving and coming back, must not lose the place.
-          key HOME; key BACK; key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 15-live-tv-try
+          key HOME; key BACK; key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 15-live-tv-try
           key DPAD_CENTER; sleep 5; key HOME; shot 16-live-tv-asked
           key DPAD_CENTER; shot 17-live-tv-done
           key HOME; shot 18-live-tv-tile
           B=$(grep -c '^COMMAND' tv.log || true); key DPAD_CENTER; sleep 3; shot 19-live-tv-pressed
           [ "$(grep -c '^COMMAND' tv.log)" -gt "$B" ] || { cat tv.log; echo "::error::The Live TV tile sent nothing"; exit 1; }
           # "It opens the wrong thing", then "Set up again" from there, must get back to choosing a TV.
-          key DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_CENTER; shot 20-live-tv-other-way
+          key DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_CENTER DPAD_DOWN DPAD_DOWN DPAD_CENTER DPAD_DOWN DPAD_CENTER; shot 20-live-tv-other-way
           key DPAD_DOWN DPAD_DOWN DPAD_CENTER; shot 21-live-tv-start-again
           $W/ | grep -q "Choose the TV on the TV screen first" || { echo "::error::Set up again didn't start again"; exit 1; }
           cat tv.log; adb logcat -d | grep LiveTv | tail -20
