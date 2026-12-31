@@ -14,8 +14,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.test.espresso.IdlingPolicies
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +34,19 @@ class TonightScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val context: Context get() = rule.activity
+
+    @Before fun shortWait() = IdlingPolicies.setMasterPolicyTimeout(8, TimeUnit.SECONDS)
+
+    @Test fun aPictureAlone() {
+        rule.setContent { RemoteImage(null, null, 10, 10, Modifier.fillMaxSize()) }
+        rule.waitForIdle()
+    }
+
+    @Test fun aPillAlone() {
+        rule.setContent { Pill("Hello", onClick = {}) }
+        rule.waitForIdle()
+        press(Key.Tab)
+    }
 
     private fun title(n: Int) = DetailRequest("movie", n, "tt000$n", "Film $n", null, "Search", "search:movie:$n")
 

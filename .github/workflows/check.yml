@@ -33,6 +33,6 @@ jobs:
               for c in ET.parse(f).getroot().iter('testcase'):
                   bad = c.find('failure')
                   if bad is None: print('::notice::passed: ' + c.get('name'))
-                  else: print('::error::' + c.get('name') + ': ' + (bad.text or '')[:900].replace('%','%25').replace('\n','%0A'))
+                  else: print('::error::' + c.get('name') + ': ' + ((bad.text or '')[:260] + ' ... ' + ' | '.join(l.strip() for l in (bad.text or '').splitlines() if 'uk.jon' in l)[:600]).replace('%','%25').replace('\n','%0A'))
           PY
           exit ${failed:-0}
