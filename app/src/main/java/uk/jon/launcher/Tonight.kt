@@ -21,6 +21,9 @@ val LocalShortlist = staticCompositionLocalOf<Shortlist?> { null }
  * and emptied once it's 18 hours old, so last night's list isn't still there today.
  */
 class Shortlist(private val context: Context) {
+    // Has to come before picks: load() fills it in.
+    private var savedAt = 0L
+
     var picks by mutableStateOf(load())
         private set
 
@@ -83,8 +86,6 @@ class Shortlist(private val context: Context) {
         notice = text
         noticeTick++
     }
-
-    private var savedAt = 0L
 
     private fun save(touch: Boolean = true) {
         if (touch || savedAt == 0L) savedAt = System.currentTimeMillis()

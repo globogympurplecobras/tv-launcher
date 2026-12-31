@@ -58,6 +58,10 @@ android {
         jvmTarget = "17"
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -75,4 +79,12 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     // Installs the startup profiles that ship with Compose, so screens run pre-compiled instead of interpreted.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+
+    // Tests only (not in the APK): they press the remote's buttons through the screens on a pretend TV.
+    testImplementation(composeBom)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation(composeBom)
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

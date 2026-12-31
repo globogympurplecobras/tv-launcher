@@ -25,4 +25,5 @@ Choosing what to watch, with everyone in the room. The same idea as the Tonight 
 - **Doors:** Apps → Tonight. The door you're on opens wider, OK fills the screen, Back returns to the doors. Hold OK on a door to take it off the list.
 - **Vote:** side by side with the scores. Each person presses OK on one and passes the remote. A tie can be voted on again or left to the TV. The winner opens in Stremio.
 - Stills and finer genres come from TMDB (`TonightLogic.kt` holds the genre list, the same as Multi-Story's). Letterboxd averages and friends' ratings come from the Stremboxd add-on in the Stremio account when it's set up to give them. Its address and answers are private: only the scores are saved, and neither is logged.
+- Tests: `app/src/test` presses the remote through these screens. They run on branches named `check/…`, which build without publishing.
 - Code: `Tonight.kt` (the list and the data), `TonightScreen.kt` (the screens), `TonightLogic.kt` (sums and text reading, no Android).

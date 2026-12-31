@@ -22,3 +22,15 @@ jobs:
       - run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Tests
+        run: |
+          ./gradlew testDebugUnitTest --no-daemon || failed=1
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              for c in ET.parse(f).getroot().iter('testcase'):
+                  bad = c.find('failure')
+                  if bad is None: print('::notice::passed: ' + c.get('name'))
+                  else: print('::error::' + c.get('name') + ': ' + (bad.text or '')[:900].replace('%','%25').replace('\n','%0A'))
+          PY
+          exit ${failed:-0}

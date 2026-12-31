@@ -199,13 +199,13 @@ fun DetailScreen(req: DetailRequest) {
                         if (tonight.numberOf(req) != null) "Remove from Tonight" else "Add to Tonight",
                         onClick = { tonight.toggle(req) },
                     )
-                    if (tonight.picks.isNotEmpty()) Pill("See tonight's list", onClick = { tonight.open() })
+                    if (tonight.picks.isNotEmpty()) Pill("Tonight's list", onClick = { tonight.open() })
                 }
             }
 
             BasicText(
                 text = d?.ratingsVia?.let { "Data from TMDB · ratings via $it" } ?: "Data from TMDB",
-                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 54.dp),
                 style = TextStyle(color = Color(0xFFAEB6C4), fontSize = 12.sp, shadow = SoftShadow),
             )
         }

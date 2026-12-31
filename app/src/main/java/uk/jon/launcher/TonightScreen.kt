@@ -500,7 +500,8 @@ private fun FilmPage(
                 }
                 BasicText(
                     d?.ratingsVia?.let { "Data from TMDB, ratings via $it" } ?: "Data from TMDB",
-                    modifier = Modifier.align(Alignment.BottomEnd),
+                    // Above the buttons, which can reach right across.
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 54.dp),
                     style = TextStyle(color = Color(0xFFAEB6C4), fontSize = 12.sp, shadow = SoftShadow),
                 )
             }
