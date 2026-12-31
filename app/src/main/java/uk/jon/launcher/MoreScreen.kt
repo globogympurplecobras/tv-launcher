@@ -36,6 +36,7 @@ data class GridItem(
     val badge: String? = null,
     val onClick: () -> Unit,
     val onFocused: () -> Unit = {},
+    val pick: DetailRequest? = null,   // set when holding OK can add it to Tonight
 )
 
 /**
@@ -84,7 +85,7 @@ fun MoreScreen(title: String, note: String?, items: List<GridItem>, returnTo: St
                     } else {
                         CompactTile(
                             item.title, item.meta, item.image, item.fallbackImage, onClick = item.onClick,
-                            onFocused = item.onFocused, modifier = mod, fill = true,
+                            onFocused = item.onFocused, modifier = mod, fill = true, pick = item.pick,
                         )
                     }
                 }

@@ -122,6 +122,13 @@ object Prefs {
         prefs(context).edit().putString("rows_off", off.joinToString(",")).apply()
     }
 
+    /** Tonight's shortlist, as JSON (see [Shortlist]). */
+    fun tonight(context: Context): String? = prefs(context).getString("tonight", null)
+
+    fun setTonight(context: Context, json: String) {
+        prefs(context).edit().putString("tonight", json).apply()
+    }
+
     /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */
     fun dockApps(context: Context): List<String> {
         val saved = prefs(context).getString(DOCK_APPS, null)?.split(",")?.map { it.trim() }

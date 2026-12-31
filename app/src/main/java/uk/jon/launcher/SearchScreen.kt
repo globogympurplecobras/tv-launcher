@@ -159,6 +159,7 @@ fun SearchScreen(
                                 modifier = Modifier.weight(1f)
                                     .then(if (searchKey(item) == returnTo) Modifier.focusRequester(backTile) else Modifier),
                                 fill = true,
+                                pick = searchRequest(item),
                             )
                         }
                         repeat(RESULT_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }

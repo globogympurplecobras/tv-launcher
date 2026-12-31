@@ -22,3 +22,17 @@ jobs:
       - run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Tests
+        run: |
+          ./gradlew testDebugUnitTest --no-daemon > tests.log 2>&1 || failed=1
+          cat tests.log
+          grep -E '^e: |What went wrong|Could not' -A2 tests.log | head -20 | sed 's/^/::error::/' || true
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              for c in ET.parse(f).getroot().iter('testcase'):
+                  bad = c.find('failure')
+                  if bad is None: print('::notice::passed: ' + c.get('name'))
+                  else: print('::error::' + c.get('name') + ': ' + ((bad.text or '')[:700] + ' ... ' + ' | '.join(l.strip() for l in (bad.text or '').splitlines() if 'uk.jon' in l)[:600]).replace('%','%25').replace('\n','%0A'))
+          PY
+          exit ${failed:-0}
