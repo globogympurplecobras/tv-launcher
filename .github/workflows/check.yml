@@ -24,7 +24,9 @@ jobs:
           ./gradlew assembleRelease --no-daemon --stacktrace
       - name: Tests
         run: |
-          ./gradlew testDebugUnitTest --no-daemon || failed=1
+          ./gradlew testDebugUnitTest --no-daemon > tests.log 2>&1 || failed=1
+          cat tests.log
+          grep -E '^e: |What went wrong|Could not' -A2 tests.log | head -20 | sed 's/^/::error::/' || true
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
           for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
