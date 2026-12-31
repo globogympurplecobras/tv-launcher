@@ -11,6 +11,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -86,8 +87,11 @@ class TonightScreenTest {
         rule.waitForIdle()
     }
 
+    private fun everything() = rule.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+        .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString(" / ") + " focus: " + focusedText()
+
     private fun shows(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
-    private fun see(text: String) = assertTrue("should show: $text", shows(text))
+    private fun see(text: String) = assertTrue("should show: $text; shows ${everything()}", shows(text))
 
     @Test fun doorsOpenAndClose() {
         start(5)

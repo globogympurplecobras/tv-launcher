@@ -604,6 +604,9 @@ private fun VotePage(
     onChoose: () -> Unit,
 ) {
     val first = remember { FocusRequester() }
+    // The first button under the cards, so Down always reaches "See the result" rather than whichever is nearest.
+    val button = remember { FocusRequester() }
+    val below = if (votes.isNotEmpty() || tie) button else FocusRequester.Default
     val counts = picks.map { p -> votes.count { it == p.key } }
     val infos = picks.map { info[it.key] }
     val rt = bestOf(infos.map { scoreNumber(it?.details?.rottenTomatoes) })
@@ -632,7 +635,8 @@ private fun VotePage(
                     onClick = { onVote(req) },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f, fill = false).widthIn(max = 270.dp).fillMaxHeight()
-                        .then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                        .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                        .focusProperties { down = below },
                     background = Color(0xFF1A1F2A),
                     focusScale = 1.03f,
                 ) {
@@ -675,10 +679,10 @@ private fun VotePage(
         Spacer(Modifier.height(14.dp))
         Row(Modifier.height(42.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (votes.isNotEmpty()) {
-                Pill("See the result", onClick = onResult)
+                Pill("See the result", onClick = onResult, modifier = Modifier.focusRequester(button))
                 Pill("Undo last vote", onClick = onUndo)
             }
-            if (tie) Pill("Choose for us", onClick = onChoose)
+            if (tie) Pill("Choose for us", onClick = onChoose, modifier = if (votes.isEmpty()) Modifier.focusRequester(button) else Modifier)
         }
     }
     // Starting, after a tie, or when undoing the only vote takes its button away.
