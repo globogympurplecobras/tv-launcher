@@ -15,10 +15,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.layout.Row
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.espresso.IdlingPolicies
@@ -46,35 +42,8 @@ class TonightScreenTest {
 
     @Before fun shortWait() = IdlingPolicies.setMasterPolicyTimeout(8, TimeUnit.SECONDS)
 
-    @Test fun aPictureAlone() {
-        rule.setContent { RemoteImage(null, null, 10, 10, Modifier.fillMaxSize()) }
-        rule.waitForIdle()
-    }
-
-    @Test fun aPillAlone() {
-        rule.setContent { Pill("Hello", onClick = {}) }
-        rule.waitForIdle()
-        press(Key.Tab)
-    }
-
     private fun focusedText(): String = rule.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString { n ->
         n.boundsInRoot.toString() + (n.config.getOrNull(SemanticsProperties.Text) ?: n.children.flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() })
-    }
-
-    @Test fun diagTwoPills() {
-        val r = FocusRequester()
-        rule.setContent {
-            Row(Modifier.fillMaxSize()) { Pill("One", {}, Modifier.focusRequester(r)); Pill("Two", {}) }
-            LaunchedEffect(Unit) { r.requestFocus() }
-        }
-        val a = focusedText(); press(Key.DirectionRight); val b = focusedText(); press(Key.Tab)
-        throw AssertionError("diag start[$a] right[$b] tab[${focusedText()}] touch=${rule.activity.window.decorView.isInTouchMode} size=${rule.onRoot().fetchSemanticsNode().size}")
-    }
-
-    @Test fun diagDoors() {
-        start(3)
-        val a = focusedText(); press(Key.DirectionRight); val b = focusedText(); press(Key.DirectionDown); val c = focusedText(); press(Key.Tab)
-        throw AssertionError("diag start[$a] right[$b] down[$c] tab[${focusedText()}]")
     }
 
     private fun title(n: Int) = DetailRequest("movie", n, "tt000$n", "Film $n", null, "Search", "search:movie:$n")
@@ -142,6 +111,7 @@ class TonightScreenTest {
 
     @Test fun holdingOkRemovesADoor() {
         val list = start(3)
+        assertTrue("starts on the first door", focusedText().contains("Film 1"))
         press(Key.DirectionRight)
         hold(Key.DirectionCenter)
         assertEquals(listOf("Film 1", "Film 3"), list.picks.map { it.title })

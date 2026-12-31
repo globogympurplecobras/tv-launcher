@@ -243,7 +243,6 @@ private fun Doors(
             onOpen(picks[going])
         }
     }
-    LaunchedEffect(keys) { runCatching { focus[focused].requestFocus() } }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val total = maxWidth
@@ -290,6 +289,8 @@ private fun Doors(
                 barPart.place(0, doorsHeight)
             }
         }
+        // In here, not above: what's inside BoxWithConstraints only exists once the screen has been measured.
+        LaunchedEffect(keys) { runCatching { focus[focused].requestFocus() } }
     }
 }
 
