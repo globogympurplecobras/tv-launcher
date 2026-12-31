@@ -165,7 +165,7 @@ fun TonightScreen(list: Shortlist, onClose: () -> Unit) {
                 onChoose = { winnerKey = tied?.random() },
             )
             else -> Doors(
-                picks = picks, info = info, from = picks.indexOfFirst { it.key == closedKey }.takeIf { it >= 0 },
+                picks = picks, info = info, focal = list.focal, from = picks.indexOfFirst { it.key == closedKey }.takeIf { it >= 0 },
                 onOpen = { openKey = it.key },
                 onRemove = {
                     closedKey = null
@@ -215,6 +215,7 @@ private fun EmptyTonight(onClose: () -> Unit) {
 private fun Doors(
     picks: List<DetailRequest>,
     info: Map<String, TonightInfo>,
+    focal: Map<String, Float>,
     from: Int?,
     onOpen: (DetailRequest) -> Unit,
     onRemove: (DetailRequest) -> Unit,
@@ -247,6 +248,7 @@ private fun Doors(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val total = maxWidth
+        val tall = maxHeight
         val wide = total * (WIDE / (WIDE + n - 1))
         val narrow = total * (1f / (WIDE + n - 1))
         val barHeight = with(LocalDensity.current) { BarHeight.roundToPx() }
@@ -255,7 +257,7 @@ private fun Doors(
             content = {
                 picks.forEachIndexed { i, req ->
                     Door(
-                        req = req, info = info[req.key], wide = wide, narrow = narrow,
+                        req = req, info = info[req.key], focal = focal[req.key] ?: 0.5f, screenWidth = total, screenHeight = tall, wide = wide, narrow = narrow,
                         chosen = i == focused, showText = opening == null,
                         onClick = { if (opening == null) opening = i },
                         onRemove = { if (opening == null) onRemove(req) },
@@ -301,6 +303,9 @@ private val BarHeight = 72.dp
 private fun Door(
     req: DetailRequest,
     info: TonightInfo?,
+    focal: Float,
+    screenWidth: Dp,
+    screenHeight: Dp,
     wide: Dp,
     narrow: Dp,
     chosen: Boolean,
@@ -311,6 +316,7 @@ private fun Door(
 ) {
     val lit by animateFloatAsState(if (chosen) 1f else 0f, tween(MOVE_MS), label = "door")
     val text by animateFloatAsState(if (showText) 1f else 0f, tween(180), label = "doorText")
+    val centre by animateFloatAsState(focal, tween(MOVE_MS), label = "doorCentre")
     val d = info?.details
     FocusSurface(
         onClick = onClick,
@@ -320,12 +326,16 @@ private fun Door(
         onLongClick = onRemove,
         focusScale = 1f,
     ) {
-        // The picture stays the size of an open door, so doors slide over it instead of it stretching.
+        // The picture is always the size of the whole screen and the door is a window onto it. It only ever slides
+        // sideways, to keep the people in it centred: resizing it on every frame made it judder.
         Box(
             Modifier.fillMaxSize().clipToBounds().layout { m, c ->
-                val w = max(wide.roundToPx(), c.maxWidth)
-                val p = m.measure(Constraints.fixed(w, c.maxHeight))
-                layout(c.maxWidth, c.maxHeight) { p.place((c.maxWidth - w) / 2, 0) }
+                val w = screenWidth.roundToPx()
+                val p = m.measure(Constraints.fixed(w, screenHeight.roundToPx()))
+                val door = c.maxWidth
+                layout(door, c.maxHeight) {
+                    p.placeWithLayer(0, 0) { translationX = doorSlide(w.toFloat(), door.toFloat(), centre) }
+                }
             }
         ) {
             RemoteImage(d?.backdrop ?: req.image, req.image, width = 1280, height = 720, modifier = Modifier.fillMaxSize())

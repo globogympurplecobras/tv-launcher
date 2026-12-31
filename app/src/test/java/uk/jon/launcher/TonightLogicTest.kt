@@ -27,4 +27,18 @@ class TonightLogicTest {
         ck("styles",stylesFrom(listOf("new york city","satire","Whodunit"),listOf("Comedy")),listOf("Whodunnit","Satire"))
         ck("skip",stylesFrom(listOf("christmas"),listOf("Christmas")),listOf<String>())
     }
+
+    @Test fun doorsCentreOnPeople() {
+        ck("nobody", focalPoint(emptyList(), 0.2f), 0.5f)
+        ck("one face", focalPoint(listOf(Interest(0.8f, 3f)), 0.2f), 0.8f)
+        ck("two together beat one bigger", focalPoint(listOf(Interest(0.2f, 3f), Interest(0.75f, 2f), Interest(0.75f, 2f)), 0.2f), 0.75f)
+        ck("centred", doorSlide(960f, 160f, 0.5f), -400f)
+        ck("no gap on the left", doorSlide(960f, 160f, 0f), 0f)
+        ck("no gap on the right", doorSlide(960f, 160f, 1f), -800f)
+        ck("full screen", doorSlide(960f, 960f, 0.8f), 0f)
+        ck("light skin", looksLikeSkin(0xFFE0AC90.toInt()), true)
+        ck("dark skin", looksLikeSkin(0xFF6B4430.toInt()), true)
+        ck("sky", looksLikeSkin(0xFF6090D0.toInt()), false)
+        ck("grass", looksLikeSkin(0xFF408030.toInt()), false)
+    }
 }

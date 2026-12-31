@@ -30,6 +30,9 @@ class Shortlist(private val context: Context) {
     /** What each title's screens show, by [DetailRequest.key]. Filled in as it arrives. */
     val info = mutableStateMapOf<String, TonightInfo>()
 
+    /** How far across each title's picture its people are (0 to 1), by the same key. See [PictureFocus]. */
+    val focal = mutableStateMapOf<String, Float>()
+
     /** A short message for the bottom of the screen ("Added to Tonight…"), and a count that goes up with each one. */
     var notice by mutableStateOf<String?>(null)
         private set

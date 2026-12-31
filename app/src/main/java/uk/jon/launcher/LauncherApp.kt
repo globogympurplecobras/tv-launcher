@@ -275,10 +275,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     // Tonight: get each picked title's pictures, scores and genres as soon as it's picked, so the doors open full.
     LaunchedEffect(shortlist.picks.map { it.key }, showTonight, keyTick) {
         shortlist.picks.forEach { req ->
-            if (req.key in shortlist.info) return@forEach
-            val found = withContext(Dispatchers.IO) { runCatching { TonightData.load(context, req) }.getOrNull() } ?: return@forEach
-            shortlist.loaded(req, found)
-            found.details.backdrop?.let { Images.load(context, it, 1280, 720) }
+            if (req.key in shortlist.info && req.key in shortlist.focal) return@forEach
+            val found = shortlist.info[req.key]
+                ?: withContext(Dispatchers.IO) { runCatching { TonightData.load(context, req) }.getOrNull() }?.also { shortlist.loaded(req, it) }
+                ?: return@forEach
+            val picture = found.details.backdrop?.let { Images.load(context, it, 1280, 720) } ?: return@forEach
+            shortlist.focal[req.key] = withContext(Dispatchers.Default) { PictureFocus.find(picture) }
         }
     }
     LaunchedEffect(resumeTick, now.hour) { shortlist.dropIfOld() }

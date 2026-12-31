@@ -38,6 +38,37 @@ fun sameTitle(
     else -> nameA.trim().equals(nameB.trim(), ignoreCase = true)
 }
 
+/** Something worth looking at in a picture: how far across it is (0 to 1), and how much it matters. */
+data class Interest(val x: Float, val weight: Float)
+
+/**
+ * Where to centre a door on its picture, from 0 (left) to 1 (right): the spot with the most of interest within
+ * [window] (a closed door's share of the picture), or the middle when there's nothing to go on.
+ */
+fun focalPoint(interests: List<Interest>, window: Float): Float {
+    fun near(x: Float) = interests.filter { kotlin.math.abs(it.x - x) <= window / 2 }
+    val best = interests.maxByOrNull { c -> near(c.x).sumOf { it.weight.toDouble() } } ?: return 0.5f
+    val group = near(best.x)
+    val total = group.sumOf { it.weight.toDouble() }
+    if (total <= 0) return 0.5f
+    return (group.sumOf { (it.x * it.weight).toDouble() } / total).toFloat().coerceIn(0f, 1f)
+}
+
+/** How far to slide a [picture]-wide picture behind a [door]-wide opening so [focal] is centred, with no gap at either side. */
+fun doorSlide(picture: Float, door: Float, focal: Float): Float =
+    if (door >= picture) 0f else (door / 2 - focal * picture).coerceIn(door - picture, 0f)
+
+/** Whether a colour could be skin, light or dark (the usual YCbCr ranges). */
+fun looksLikeSkin(argb: Int): Boolean {
+    val r = argb shr 16 and 0xFF
+    val g = argb shr 8 and 0xFF
+    val b = argb and 0xFF
+    val y = 0.299 * r + 0.587 * g + 0.114 * b
+    val cb = 128 - 0.169 * r - 0.331 * g + 0.5 * b
+    val cr = 128 + 0.5 * r - 0.419 * g - 0.081 * b
+    return y > 40 && cb in 77.0..127.0 && cr in 135.0..173.0
+}
+
 data class LetterboxdScore(val average: String, val count: String?)
 
 /** The line Stremboxd shows on a film: "4.1 / 5 · 45.2K ratings". */
