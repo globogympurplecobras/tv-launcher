@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -234,12 +235,12 @@ private fun Doors(
     LaunchedEffect(keys, focused, opening) {
         val going = opening
         val spec = tween<Float>(MOVE_MS, easing = FastOutSlowInEasing)
-        shares.forEachIndexed { i, s ->
+        val moves = shares.mapIndexed { i, s ->
             launch { s.animateTo(if (i == focused) WIDE else if (going != null) 0f else 1f, spec) }
         }
         launch { bar.animateTo(if (going != null) 0f else 1f, spec) }
         if (going != null) {
-            delay(MOVE_MS + 20L)
+            moves.joinAll()   // the door has filled the screen
             onOpen(picks[going])
         }
     }
