@@ -152,6 +152,7 @@ fun HomeScreen(
     onShowcase: () -> Unit,
     onAllApps: () -> Unit,
     onSearch: () -> Unit,
+    onTonight: () -> Unit,
     onSettings: () -> Unit,
     onSwapDockSlot: (Int) -> Unit,
     // TV inputs (HDMI, Freeview…) shown under the apps in the shelf; empty on boxes with none.
@@ -174,6 +175,8 @@ fun HomeScreen(
     val firstDock = remember { FocusRequester() }
     val backTile = remember { FocusRequester() }
     val searchTile = remember { FocusRequester() }
+    val tonightTile = remember { FocusRequester() }
+    val picked = LocalShortlist.current?.picks?.size ?: 0
     // The dock opens out into a bigger app shelf while it has focus, and the rows fade behind it.
     var dockFocused by remember { mutableStateOf(false) }
     val rowsScroll = rememberScrollState()
@@ -257,7 +260,7 @@ fun HomeScreen(
                             becauseItems.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.title, item.meta, item.image, null, onClick = { onBecause(item) },
-                                    onFocused = { onTitleFocused(becauseRequest(item, because)) },
+                                    onFocused = { onTitleFocused(becauseRequest(item, because)) }, pick = becauseRequest(item, because),
                                     modifier = tileMod(row, index, becauseKey(item)),
                                 )
                             }
@@ -291,7 +294,7 @@ fun HomeScreen(
                             watchlist.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.name, item.meta, item.image, item.poster, onClick = { onWatchlist(item) },
-                                    onFocused = { onTitleFocused(watchlistRequest(item)) },
+                                    onFocused = { onTitleFocused(watchlistRequest(item)) }, pick = watchlistRequest(item),
                                     modifier = tileMod(row, index, watchlistKey(item)),
                                 )
                             }
@@ -308,7 +311,7 @@ fun HomeScreen(
                             popular.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.name, item.meta, item.image, item.poster, onClick = { onPopular(item) },
-                                    onFocused = { onTitleFocused(popularRequest(item)) },
+                                    onFocused = { onTitleFocused(popularRequest(item)) }, pick = popularRequest(item),
                                     modifier = tileMod(row, index, popularKey(item)),
                                 )
                             }
@@ -325,7 +328,7 @@ fun HomeScreen(
                             list.items.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.name, item.meta, item.image, item.poster, onClick = { onList(list, item) },
-                                    onFocused = { onTitleFocused(listRequest(list, item)) },
+                                    onFocused = { onTitleFocused(listRequest(list, item)) }, pick = listRequest(list, item),
                                     modifier = tileMod(row, index, listKey(list, item)),
                                 )
                             }
@@ -342,7 +345,7 @@ fun HomeScreen(
                             trending.take(HOME_LIMIT).forEachIndexed { index, item ->
                                 CompactTile(
                                     item.title, item.meta, item.image, null, onClick = { onTrending(item) },
-                                    onFocused = { onTitleFocused(trendingRequest(item)) },
+                                    onFocused = { onTitleFocused(trendingRequest(item)) }, pick = trendingRequest(item),
                                     modifier = tileMod(row, index, trendingKey(item)),
                                 )
                             }
@@ -373,6 +376,15 @@ fun HomeScreen(
                     BasicText(
                         text = credit,
                         style = TextStyle(color = Color(0xCCFFFFFF), fontSize = 12.sp, shadow = SoftShadow),
+                    )
+                }
+                if (picked > 0) {
+                    BasicText(
+                        text = "$picked of $MAX_PICKS picked · Apps → Tonight",
+                        modifier = Modifier
+                            .background(Glass, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     )
                 }
                 if (updateReady != null) {
@@ -439,7 +451,7 @@ fun HomeScreen(
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(if (dockFocused) 12.dp else 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (dockFocused) ShelfGap else 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 favourites.forEachIndexed { index, (slot, app) ->
@@ -453,6 +465,14 @@ fun HomeScreen(
                         modifier = if (index == 0) Modifier.focusRequester(firstDock) else Modifier,
                     )
                 }
+                DockItem(
+                    expanded = dockFocused,
+                    label = if (picked > 0) "Tonight ($picked)" else "Tonight",
+                    app = null,
+                    glyph = DockGlyph.TONIGHT,
+                    onClick = onTonight,
+                    modifier = Modifier.focusRequester(tonightTile),
+                )
                 DockItem(
                     expanded = dockFocused,
                     label = "Search",
@@ -484,7 +504,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                     style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(ShelfGap), verticalAlignment = Alignment.CenterVertically) {
                     inputs.take(7).forEach { source ->
                         DockItem(
                             expanded = true,
@@ -502,7 +522,7 @@ fun HomeScreen(
                         modifier = Modifier.padding(start = 4.dp, top = 2.dp),
                         style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(ShelfGap), verticalAlignment = Alignment.CenterVertically) {
                         quickSettings.take(7).forEach { q ->
                             DockItem(
                                 expanded = true,
@@ -543,6 +563,7 @@ fun HomeScreen(
         runCatching {
             when {
                 returnTo == SEARCH_KEY -> searchTile.requestFocus()
+                returnTo == TONIGHT_KEY -> tonightTile.requestFocus()
                 backTileShown -> backTile.requestFocus()
                 wantTop -> topFirst.requestFocus()
                 else -> firstDock.requestFocus()
@@ -764,16 +785,28 @@ fun BigCard(
 fun CompactTile(
     title: String, meta: String, image: String?, fallbackImage: String?, onClick: () -> Unit,
     onFocused: () -> Unit = {}, modifier: Modifier = Modifier, fill: Boolean = false,
+    // What holding OK (or the Menu button) adds to Tonight's shortlist, or null when it can't be picked.
+    pick: DetailRequest? = null,
 ) {
+    val tonight = LocalShortlist.current
+    val number = if (pick != null) tonight?.numberOf(pick) else null
     FocusSurface(
         onClick = onClick,
         shape = RoundedCornerShape(9.dp),
         modifier = modifier
             .onFocusChanged { if (it.isFocused) onFocused() }
             .then(if (fill) Modifier.aspectRatio(16f / 9f) else Modifier.size(136.dp, 76.dp)),
+        onLongClick = if (pick != null && tonight != null) ({ tonight.toggle(pick) }) else null,
     ) {
         RemoteImage(image, fallbackImage, width = 300, height = 169, modifier = Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(CardScrim))
+        // Picked for tonight: its place in the shortlist.
+        if (number != null) Box(
+            Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).background(Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText("$number", style = TextStyle(color = Color(0xFF05070C), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+        }
         Column(
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 9.dp, end = 9.dp, bottom = 8.dp),
         ) {
@@ -800,12 +833,13 @@ fun listKey(list: LetterboxdList, item: WatchlistItem) = "list:${list.id}:${item
 
 // A dark glass panel behind the app shelf.
 private val ShelfGlass = Color(0xC7080A10)
-// Seven shelf tiles of 110dp with 12dp gaps (four apps, Search, All apps, Settings).
-private val ShelfTileWidth = 110.dp
-private val ShelfTileHeight = 66.dp
-private val ShelfWidth = 842.dp
+// Eight shelf tiles of 96dp with 10dp gaps (four apps, Tonight, Search, All apps, Settings).
+private val ShelfTileWidth = 96.dp
+private val ShelfTileHeight = 58.dp
+private val ShelfGap = 10.dp
+private val ShelfWidth = 838.dp
 
-private enum class DockGlyph { ADD, SEARCH, ALL_APPS, SETTINGS, INPUT }
+private enum class DockGlyph { ADD, TONIGHT, SEARCH, ALL_APPS, SETTINGS, INPUT }
 
 /**
  * One dock item. Collapsed it's a pill with the app's name; in the opened-out shelf it's a bigger tile
@@ -904,6 +938,12 @@ private fun GlyphIcon(glyph: DockGlyph) {
             Box(Modifier.size(6.dp).background(Color.White, CircleShape))
         }
         DockGlyph.SEARCH -> SearchGlyph(size = 22.dp)
+        // Three doors, the middle one open wider.
+        DockGlyph.TONIGHT -> Row(horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
+            Box(Modifier.size(5.dp, 20.dp).background(Color(0xB3FFFFFF), RoundedCornerShape(1.5.dp)))
+            Box(Modifier.size(13.dp, 20.dp).background(Color.White, RoundedCornerShape(1.5.dp)))
+            Box(Modifier.size(5.dp, 20.dp).background(Color(0xB3FFFFFF), RoundedCornerShape(1.5.dp)))
+        }
         // A small screen outline with a plug line under it.
         DockGlyph.INPUT -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Box(Modifier.size(26.dp, 17.dp).border(2.5.dp, Color.White, RoundedCornerShape(3.dp)))

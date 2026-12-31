@@ -193,6 +193,14 @@ fun DetailScreen(req: DetailRequest) {
                         }
                     }
                 }
+                val tonight = LocalShortlist.current
+                if (tonight != null) {
+                    Pill(
+                        if (tonight.numberOf(req) != null) "Remove from Tonight" else "Add to Tonight",
+                        onClick = { tonight.toggle(req) },
+                    )
+                    if (tonight.picks.isNotEmpty()) Pill("See tonight's list", onClick = { tonight.open() })
+                }
             }
 
             BasicText(
@@ -238,7 +246,7 @@ private fun RatingChip(value: String, source: String) {
 }
 
 @Composable
-private fun StreamsNote(available: Boolean) {
+internal fun StreamsNote(available: Boolean) {
     Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(8.dp).background(if (available) Color(0xFF7BD88F) else Color(0xFF8A93A3), CircleShape))
         BasicText(
@@ -249,7 +257,7 @@ private fun StreamsNote(available: Boolean) {
 }
 
 @Composable
-private fun CastFace(person: CastMember) {
+internal fun CastFace(person: CastMember) {
     Column(Modifier.width(78.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier.size(48.dp).clip(CircleShape).background(Color(0x29FFFFFF)),
@@ -273,7 +281,7 @@ private fun CastFace(person: CastMember) {
 }
 
 @Composable
-private fun PlayIcon(color: Color) {
+internal fun PlayIcon(color: Color) {
     Canvas(Modifier.size(16.dp)) {
         val w = size.width
         drawPath(Path().apply { moveTo(w * 0.22f, w * 0.12f); lineTo(w * 0.22f, w * 0.88f); lineTo(w * 0.86f, w * 0.5f); close() }, color)
@@ -290,7 +298,7 @@ private fun TrailerIcon(color: Color) {
 }
 
 /** Plays the trailer in the YouTube app (any app that handles YouTube links if that isn't installed). */
-private fun openTrailer(context: Context, key: String) {
+internal fun openTrailer(context: Context, key: String) {
     val uri = Uri.parse("https://www.youtube.com/watch?v=$key")
     val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val ok = runCatching { context.startActivity(Intent(intent).setPackage("com.google.android.youtube.tv")) }.isSuccess

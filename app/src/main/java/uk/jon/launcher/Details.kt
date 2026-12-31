@@ -39,6 +39,7 @@ fun listRequest(list: LetterboxdList, item: WatchlistItem) =
 data class CastMember(val name: String, val role: String, val photo: String?)
 
 data class TitleDetails(
+    val tmdbId: Int,
     val title: String,
     val meta: String,                 // "2025 · 2h 14m · 15 · Drama · Thriller"
     val overview: String,
@@ -157,6 +158,7 @@ object Details {
         }
 
         return TitleDetails(
+            tmdbId = tmdbId,
             title = title,
             meta = meta.joinToString("  ·  "),
             overview = clean(tmdb.optString("overview")) ?: "",

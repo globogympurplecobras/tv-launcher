@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,6 +101,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     var showSettings by remember { mutableStateOf(false) }
     // Search (the Search tile in the app shelf). The query and results stay while the launcher is open.
     var showSearch by remember { mutableStateOf(false) }
+    // Tonight: the shortlist, and whether its screen is open (it can sit on top of a details page).
+    val shortlist = remember { Shortlist(context) }
+    var showTonight by remember { mutableStateOf(false) }
+    shortlist.open = { showTonight = true }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<TrendingItem>>(emptyList()) }
     var searchState by remember { mutableStateOf(SearchState.IDLE) }
@@ -172,7 +177,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         mirroring = withContext(Dispatchers.IO) { TvInputs.mirroringEnabled(context) }
     }
     // Nothing open on top of the home screen (no details page, grid, picker or wallpaper view).
-    fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null && !showSettings && !showSearch
+    fun plainHome() = !showAllApps && swapSlot == null && detail == null && !showcase && moreRow == null && !showSettings && !showSearch && !showTonight
 
     // From the rows, jump to the dock; from the dock, back to the top row.
     fun toggleDock() {
@@ -192,6 +197,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         moreRow = null
         showSettings = false
         showSearch = false
+        showTonight = false
         if (again) toggleDock() else focusTick++
     }
 
@@ -265,6 +271,17 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         withContext(Dispatchers.IO) { runCatching { LetterboxdLists.refreshIfStale(context) }.getOrNull() }
             ?.let { lists = it }
     }
+
+    // Tonight: get each picked title's pictures, scores and genres as soon as it's picked, so the doors open full.
+    LaunchedEffect(shortlist.picks.map { it.key }, showTonight, keyTick) {
+        shortlist.picks.forEach { req ->
+            if (req.key in shortlist.info) return@forEach
+            val found = withContext(Dispatchers.IO) { runCatching { TonightData.load(context, req) }.getOrNull() } ?: return@forEach
+            shortlist.loaded(req, found)
+            found.details.backdrop?.let { Images.load(context, it, 1280, 720) }
+        }
+    }
+    LaunchedEffect(resumeTick, now.hour) { shortlist.dropIfOld() }
 
     // Search as you type: waits for a short pause in typing, then asks TMDB.
     LaunchedEffect(searchQuery, keyTick) {
@@ -430,6 +447,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         }
     }
 
+    CompositionLocalProvider(LocalShortlist provides shortlist) {
     Box(
         Modifier
             .fillMaxSize()
@@ -459,7 +477,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         val slot = swapSlot
         val shownDetail = detail
         val more = moreRow
-        if (showcase) {
+        if (showTonight) {
+            TonightScreen(shortlist, onClose = {
+                showTonight = false
+                if (plainHome()) returnTo = TONIGHT_KEY
+            })
+        } else if (showcase) {
             Showcase(
                 now = now,
                 weather = weather,
@@ -543,7 +566,7 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                     list.items.map { item ->
                         val req = listRequest(list, item)
                         GridItem(req.key, item.name, item.meta, item.image, item.poster, big = false,
-                            onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                            onClick = { openDetail(req) }, onFocused = { prefetch(req) }, pick = req)
                     }
                 } ?: emptyList()
                 RowKind.CONTINUE -> continueItems.map { item ->
@@ -557,25 +580,25 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 RowKind.WATCHLIST -> watchlist.map { item ->
                     val req = watchlistRequest(item)
                     GridItem(req.key, item.name, item.meta, item.image, item.poster, big = false,
-                        onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                        onClick = { openDetail(req) }, onFocused = { prefetch(req) }, pick = req)
                 }
                 RowKind.TRENDING -> trending.map { item ->
                     val req = trendingRequest(item)
                     GridItem(req.key, item.title, item.meta, item.image, null, big = false,
-                        onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                        onClick = { openDetail(req) }, onFocused = { prefetch(req) }, pick = req)
                 }
                 RowKind.BECAUSE -> {
                     val row = because
                     row?.items?.map { item ->
                         val req = becauseRequest(item, row)
                         GridItem(req.key, item.title, item.meta, item.image, null, big = false,
-                            onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                            onClick = { openDetail(req) }, onFocused = { prefetch(req) }, pick = req)
                     } ?: emptyList()
                 }
                 RowKind.POPULAR -> popular.map { item ->
                     val req = popularRequest(item)
                     GridItem(req.key, item.name, item.meta, item.image, item.poster, big = false,
-                        onClick = { openDetail(req) }, onFocused = { prefetch(req) })
+                        onClick = { openDetail(req) }, onFocused = { prefetch(req) }, pick = req)
                 }
             }
             MoreScreen(
@@ -653,6 +676,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                     returnTo = null
                     showSearch = true
                 },
+                onTonight = {
+                    returnTo = null
+                    showTonight = true
+                },
                 onSettings = { showSettings = true },
                 onSwapDockSlot = { swapSlot = it },
                 inputs = inputs,
@@ -663,8 +690,10 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
                 clockAlpha = { SplashTimeline.handover(splashT.floatValue) },
             )
         }
+        TonightNotice(shortlist, Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp))
         // Start-up splash on top of everything; gone once it has played.
         if (splashing) SplashOverlay(t = { splashT.floatValue }, now = now)
+    }
     }
 }
 

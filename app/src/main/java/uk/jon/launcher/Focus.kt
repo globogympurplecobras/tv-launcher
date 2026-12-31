@@ -48,6 +48,7 @@ fun FocusSurface(
     modifier: Modifier = Modifier,
     background: Color = Glass,
     onLongClick: (() -> Unit)? = null,
+    focusScale: Float = 1.06f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -56,7 +57,7 @@ fun FocusSurface(
     // Only a press that started here counts, so a key released after focus moved (e.g. when a
     // long press opens the app picker) doesn't select whatever is now focused.
     var pressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "focusScale")
+    val scale by animateFloatAsState(if (focused) focusScale else 1f, label = "focusScale")
     Box(
         modifier = modifier
             .graphicsLayer {

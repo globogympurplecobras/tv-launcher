@@ -18,3 +18,11 @@ Design: "TV Launcher – Design Directions" canvas, revision 3.
 - After each build, GitHub Actions publishes the APK and `latest.json` to **tv.buildlog.fyi** (a static-files Cloudflare Worker, config in `updates/wrangler.jsonc`). Needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; without them the step is skipped.
 - The launcher checks at most every 6 hours. When a newer build is there, "Update ready" shows bottom right and a gold dot on the shelf's Settings tile; Settings → Updates downloads it, checks the SHA-256, package name and signing key, and Android asks for one press of Install.
 - The first time, Android may ask to allow installs from TV Launcher (or from the Mac: `adb shell appops set uk.jon.launcher REQUEST_INSTALL_PACKAGES allow`).
+
+## Tonight
+Choosing what to watch, with everyone in the room. The same idea as the Tonight page in Multi-Story, rebuilt for a remote.
+- **Pick:** hold OK (or press Menu) on a film or series tile on the home screen, in Search or in See more, or use "Add to Tonight" on a details page. Up to five; a number on the tile shows it's picked. The list is kept on the device for 18 hours.
+- **Doors:** Apps → Tonight. The door you're on opens wider, OK fills the screen, Back returns to the doors. Hold OK on a door to take it off the list.
+- **Vote:** side by side with the scores. Each person presses OK on one and passes the remote. A tie can be voted on again or left to the TV. The winner opens in Stremio.
+- Stills and finer genres come from TMDB (`TonightLogic.kt` holds the genre list, the same as Multi-Story's). Letterboxd averages and friends' ratings come from the Stremboxd add-on in the Stremio account when it's set up to give them. Its address and answers are private: only the scores are saved, and neither is logged.
+- Code: `Tonight.kt` (the list and the data), `TonightScreen.kt` (the screens), `TonightLogic.kt` (sums and text reading, no Android).
