@@ -54,7 +54,7 @@ class TonightScreenTest {
 
     private var closed = false
 
-    private fun press(vararg keys: Key) = keys.forEach {
+    private fun press(k1: Key, k2: Key? = null, k3: Key? = null, k4: Key? = null, k5: Key? = null, k6: Key? = null) = listOfNotNull(k1, k2, k3, k4, k5, k6).forEach {
         rule.onRoot().performKeyInput { pressKey(it) }
         rule.mainClock.advanceTimeBy(600)
         rule.waitForIdle()
