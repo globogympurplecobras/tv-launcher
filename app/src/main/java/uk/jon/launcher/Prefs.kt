@@ -129,6 +129,25 @@ object Prefs {
         prefs(context).edit().putString("tonight", json).apply()
     }
 
+    /** This TV's code for Multi-Story, whether it's linked, and when the last list taken was sent (see [TvLink]). */
+    fun tvCode(context: Context): String? = prefs(context).getString("tv_code", null)
+
+    fun setTvCode(context: Context, code: String) {
+        prefs(context).edit().putString("tv_code", code).commit()
+    }
+
+    fun tvLinked(context: Context): Boolean = prefs(context).getBoolean("tv_linked", false)
+
+    fun setTvLinked(context: Context, linked: Boolean) {
+        prefs(context).edit().putBoolean("tv_linked", linked).apply()
+    }
+
+    fun tvSentAt(context: Context): Long = prefs(context).getLong("tv_sent_at", 0L)
+
+    fun setTvSentAt(context: Context, at: Long) {
+        prefs(context).edit().putLong("tv_sent_at", at).apply()
+    }
+
     /** The apps in the dock's four slots (package names), in order. Starts with [DefaultDockApps]. */
     fun dockApps(context: Context): List<String> {
         val saved = prefs(context).getString(DOCK_APPS, null)?.split(",")?.map { it.trim() }

@@ -69,6 +69,19 @@ class Shortlist(private val context: Context) {
         save()
     }
 
+    /** Goes up when a list arrives from Multi-Story, so the Tonight screen starts again with it. */
+    var arrivals by mutableIntStateOf(0)
+        private set
+
+    /** Takes a list sent from Multi-Story, in place of whatever was here. */
+    fun receive(sent: SentList) {
+        Prefs.setTvSentAt(context, sent.sentAt)
+        picks = sent.picks.distinctBy { it.key }.take(MAX_PICKS)
+        arrivals++
+        say("From Multi-Story: ${if (picks.size == 1) "1 title" else "${picks.size} titles"} for tonight")
+        save()
+    }
+
     fun clear() {
         picks = emptyList()
         save()

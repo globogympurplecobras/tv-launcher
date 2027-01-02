@@ -36,6 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.lifecycle.Lifecycle
+import androidx.activity.ComponentActivity
+import android.os.SystemClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -285,6 +289,33 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
     }
     LaunchedEffect(resumeTick, now.hour) { shortlist.dropIfOld() }
 
+    // Lists sent from Multi-Story: asked for only while the launcher is on screen, every 15 seconds at first and
+    // every minute after ten. A TV that isn't linked only asks while it's showing its code.
+    LaunchedEffect(resumeTick, showTonight, showSettings, TvLink.linked) {
+        TvLink.start(context)
+        val from = SystemClock.elapsedRealtime()
+        while ((context as? ComponentActivity)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false) {
+            val sent = withContext(Dispatchers.IO) { runCatching { TvLink.check(context) }.getOrNull() }
+            if (sent != null) {
+                // Only just sent, and nothing else going on here: straight to the doors.
+                val open = sent.age < 120 && plainHome()
+                shortlist.receive(sent)
+                if (open) {
+                    returnTo = null
+                    showTonight = true
+                }
+            }
+            if (TvLink.linked != true && !showTonight && !showSettings) break
+            delay(
+                when {
+                    showTonight || TvLink.linked != true -> 6_000L
+                    SystemClock.elapsedRealtime() - from < 10 * 60_000L -> 15_000L
+                    else -> 60_000L
+                }
+            )
+        }
+    }
+
     // Search as you type: waits for a short pause in typing, then asks TMDB.
     LaunchedEffect(searchQuery, keyTick) {
         val q = searchQuery.trim()
@@ -480,10 +511,12 @@ fun LauncherApp(resumeTick: Int, homeTick: Int, homeAgain: Boolean, keyTick: Int
         val shownDetail = detail
         val more = moreRow
         if (showTonight) {
-            TonightScreen(shortlist, onClose = {
-                showTonight = false
-                if (plainHome()) returnTo = TONIGHT_KEY
-            })
+            key(shortlist.arrivals) {
+                TonightScreen(shortlist, onClose = {
+                    showTonight = false
+                    if (plainHome()) returnTo = TONIGHT_KEY
+                })
+            }
         } else if (showcase) {
             Showcase(
                 now = now,

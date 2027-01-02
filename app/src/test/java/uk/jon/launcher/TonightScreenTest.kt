@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -62,7 +63,7 @@ class TonightScreenTest {
     private fun start(count: Int): Shortlist {
         val list = Shortlist(context)
         (1..count).forEach { list.toggle(title(it)); list.loaded(title(it), info(it)) }
-        rule.setContent { TonightScreen(list, onClose = { closed = true }) }
+        rule.setContent { key(list.arrivals) { TonightScreen(list, onClose = { closed = true }) } }
         rule.waitForIdle()
         return list
     }
@@ -132,6 +133,35 @@ class TonightScreenTest {
         }
         fullHeight("closing")
         rule.mainClock.autoAdvance = true
+    }
+
+    private val answer = """{"sentAt":1798882104209,"age":3,"picks":[
+        {"type":"movie","id":"603","title":"The Matrix","year":1999,"coverUrl":"https://image.tmdb.org/a.jpg"},
+        {"type":"tv","id":"5","title":"Viaduct","year":null,"coverUrl":null},{"type":"book","id":"9","title":"No"}]}"""
+
+    @Test fun aSentListReplacesTheOneHere() {
+        val list = start(3)
+        press(Key.DirectionDown, Key.DirectionCenter, Key.DirectionCenter)
+        see("1 vote")
+        val sent = TvLink.read(answer)!!
+        assertEquals(listOf("The Matrix", "Viaduct"), sent.picks.map { it.title })
+        assertEquals(listOf(603, 5), sent.picks.map { it.tmdbId })
+        assertEquals(null, sent.picks[1].image)
+        rule.runOnUiThread { list.receive(sent) }
+        rule.waitForIdle()
+        see("The Matrix")
+        see("OK opens a title")   // back to the doors, with the old votes gone
+        assertEquals(2, Shortlist(context).picks.size)
+        assertEquals(1798882104209, Prefs.tvSentAt(context))
+        assertEquals(null, TvLink.read("<html>"))
+    }
+
+    @Test fun theCodeIsShownAndStaysTheSame() {
+        start(0)
+        val code = TvLink.shownCode(context)
+        assertTrue(code, Regex("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){2}").matches(code))
+        see(code)
+        assertEquals(code, TvLink.shownCode(context))
     }
 
     @Test fun movingAlongTheButtons() {

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 
 private val SettingWidth = 520.dp
@@ -118,6 +119,14 @@ fun SettingsScreen(
                 val all = WallpaperTheme.entries
                 onWallpaperTheme(all[(all.indexOf(wallpaperTheme) + 1) % all.size])
             },
+        )
+        val context = LocalContext.current
+        val linked = TvLink.linked == true
+        SettingItem(
+            title = "Multi-Story",
+            value = if (linked) "Linked for Send to TV" else "Code: ${remember { TvLink.shownCode(context) }}",
+            hint = if (linked) null else "Type it on Multi-Story's Tonight page",
+            onClick = {},
         )
         if (mirroring != null) {
             SettingItem(

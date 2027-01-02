@@ -194,6 +194,7 @@ private fun watch(context: Context, req: DetailRequest, info: TonightInfo?) {
 
 @Composable
 private fun EmptyTonight(onClose: () -> Unit) {
+    val context = LocalContext.current
     val back = remember { FocusRequester() }
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 36.dp), verticalArrangement = Arrangement.Center) {
         BasicText("What are we watching tonight?", style = TextStyle(color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold))
@@ -204,6 +205,21 @@ private fun EmptyTonight(onClose: () -> Unit) {
             modifier = Modifier.widthIn(max = 600.dp),
             style = TextStyle(color = Soft, fontSize = 18.sp, lineHeight = 26.sp),
         )
+        Spacer(Modifier.height(20.dp))
+        val linked = TvLink.linked == true
+        BasicText(
+            if (linked) "Or make the list on a phone or iPad: open Tonight in Multi-Story and tap Send to TV."
+            else "Or make the list on a phone or iPad: open Tonight in Multi-Story, tap Send to TV and type this code. You only do it once.",
+            modifier = Modifier.widthIn(max = 600.dp),
+            style = TextStyle(color = Soft, fontSize = 18.sp, lineHeight = 26.sp),
+        )
+        if (!linked) {
+            Spacer(Modifier.height(10.dp))
+            BasicText(
+                remember { TvLink.shownCode(context) },
+                style = TextStyle(color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp),
+            )
+        }
         Spacer(Modifier.height(24.dp))
         Pill("Find something", onClick = onClose, modifier = Modifier.focusRequester(back))
     }
