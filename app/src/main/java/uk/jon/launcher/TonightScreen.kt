@@ -75,6 +75,8 @@ private val Quiet = Color(0xFFB9C1CE)
 private val Soft = Color(0xFFD5DAE3)
 private val Panel = Color(0xB306080D)
 private val DoorScrim = Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xF205070C))
+// Dark enough at the foot of the doors for the titles, and for the buttons that sit over them.
+private val DoorsScrim = Brush.verticalGradient(0.25f to Color.Transparent, 0.62f to Color(0xA605070C), 0.86f to Color(0xF205070C), 1f to Color(0xFA05070C))
 private val PageScrim = Brush.horizontalGradient(
     0f to Color(0xF006080D), 0.45f to Color(0xD106080D), 0.8f to Color(0x4006080D), 1f to Color(0x2606080D),
 )
@@ -230,8 +232,17 @@ private fun Doors(
     var focused by remember(keys) { mutableIntStateOf((from ?: 0).coerceIn(0, n - 1)) }
     var opening by remember(keys) { mutableStateOf<Int?>(null) }
     val shares = remember(keys) { List(n) { i -> Animatable(if (from == null) 1f else if (i == from) WIDE else 0f) } }
-    // 1 = the bar under the doors is showing, 0 = the doors fill the screen (as one opens or closes).
+    // Nothing here moves up or down as a door opens or closes: the doors are always the full height, and the titles
+    // and buttons fade in and out over them. 1 = the buttons are showing.
     val bar = remember { Animatable(if (from == null) 1f else 0f) }
+
+    // Coming back from a title: its page's shading fades away, and the doors' titles fade in.
+    val leaving = remember { Animatable(if (from == null) 0f else 1f) }
+    var arrived by remember { mutableStateOf(from == null) }
+    LaunchedEffect(Unit) {
+        arrived = true
+        leaving.animateTo(0f, tween(MOVE_MS))
+    }
 
     LaunchedEffect(keys, focused, opening) {
         val going = opening
@@ -258,12 +269,17 @@ private fun Doors(
                 picks.forEachIndexed { i, req ->
                     Door(
                         req = req, info = info[req.key], focal = focal[req.key] ?: 0.5f, screenWidth = total, screenHeight = tall, wide = wide, narrow = narrow,
-                        chosen = i == focused, showText = opening == null,
+                        chosen = i == focused, showText = arrived && opening == null,
                         onClick = { if (opening == null) opening = i },
                         onRemove = { if (opening == null) onRemove(req) },
                         modifier = Modifier
                             .focusRequester(focus[i])
-                            .focusProperties { down = firstButton }
+                            .focusProperties {
+                                down = firstButton
+                                // By name, because the buttons lie on top of the doors.
+                                left = focus[max(0, i - 1)]
+                                right = focus[minOf(n - 1, i + 1)]
+                            }
                             .onFocusChanged { if (it.isFocused && opening == null) focused = i },
                     )
                 }
@@ -278,20 +294,20 @@ private fun Doors(
             },
         ) { parts, c ->
             val barPart = parts.last().measure(Constraints.fixed(c.maxWidth, barHeight))
-            val doorsHeight = c.maxHeight - (barHeight * bar.value).roundToInt()
             val sum = shares.fold(0f) { a, s -> a + s.value }.coerceAtLeast(0.01f)
             var along = 0f
             val doors = parts.dropLast(1).mapIndexed { i, m ->
                 val left = (along / sum * c.maxWidth).roundToInt()
                 along += shares[i].value
                 val right = (along / sum * c.maxWidth).roundToInt()
-                left to m.measure(Constraints.fixed(max(0, right - left), doorsHeight))
+                left to m.measure(Constraints.fixed(max(0, right - left), c.maxHeight))
             }
             layout(c.maxWidth, c.maxHeight) {
                 doors.forEach { (x, p) -> p.place(x, 0) }
-                barPart.place(0, doorsHeight)
+                barPart.placeWithLayer(0, c.maxHeight - barHeight) { alpha = bar.value }
             }
         }
+        if (from != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = leaving.value }.background(PageScrim))
         // In here, not above: what's inside BoxWithConstraints only exists once the screen has been measured.
         LaunchedEffect(keys) { runCatching { focus[focused].requestFocus() } }
     }
@@ -341,7 +357,7 @@ private fun Door(
             RemoteImage(d?.backdrop ?: req.image, req.image, width = 1280, height = 720, modifier = Modifier.fillMaxSize())
         }
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - lit) * 0.45f }.background(Color.Black))
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = text }.background(DoorScrim))
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = text }.background(DoorsScrim))
         BasicText(
             d?.title ?: req.title,
             maxLines = 4,
@@ -350,7 +366,7 @@ private fun Door(
                 .align(Alignment.BottomStart)
                 .wrapContentWidth(Alignment.Start, unbounded = true)
                 .width(narrow)
-                .padding(start = 14.dp, end = 14.dp, bottom = 20.dp)
+                .padding(start = 14.dp, end = 14.dp, bottom = BarHeight + 6.dp)
                 .graphicsLayer { alpha = (1f - lit) * text },
             style = TextStyle(color = Color.White, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, shadow = SoftShadow),
         )
@@ -359,7 +375,7 @@ private fun Door(
                 .align(Alignment.BottomStart)
                 .wrapContentWidth(Alignment.Start, unbounded = true)
                 .width(wide)
-                .padding(start = 24.dp, end = 20.dp, bottom = 20.dp)
+                .padding(start = 24.dp, end = 20.dp, bottom = BarHeight + 6.dp)
                 .graphicsLayer { alpha = lit * text },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -411,7 +427,7 @@ private fun DoorsBar(
         }
     }
     Row(
-        Modifier.fillMaxSize().background(Night).padding(horizontal = 48.dp).padding(bottom = 8.dp),
+        Modifier.fillMaxSize().padding(horizontal = 48.dp).padding(bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -420,12 +436,21 @@ private fun DoorsBar(
             modifier = Modifier.weight(1f),
             style = TextStyle(color = Quiet, fontSize = 14.sp),
         )
-        val first = Modifier.focusRequester(firstButton).focusProperties { up = above }
+        val clear = remember { FocusRequester() }
+        val first = Modifier.focusRequester(firstButton).focusProperties {
+            up = above
+            left = firstButton
+            right = clear
+        }
         if (picks.size > 1) Pill("Vote", onClick = onVote, modifier = first) else Pill("Watch it", onClick = onWatch, modifier = first)
         Pill(
             if (sure) "Press again to clear" else "Clear",
             onClick = { if (sure) onClear() else sure = true },
-            modifier = Modifier.focusProperties { up = above },
+            modifier = Modifier.focusRequester(clear).focusProperties {
+                up = above
+                left = firstButton
+                right = clear
+            },
         )
     }
 }

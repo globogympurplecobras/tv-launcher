@@ -113,6 +113,37 @@ class TonightScreenTest {
         assertTrue(closed)
     }
 
+    @Test fun doorsNeverChangeHeight() {
+        start(3)
+        fun fullHeight(at: String) = assertTrue("$at: ${focusedText()}", focusedText().contains(", 0.0, ") && focusedText().contains(", 1080.0)"))
+        fullHeight("at rest")
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.mainClock.advanceTimeBy(150)
+        fullHeight("opening")
+        rule.mainClock.autoAdvance = true
+        press(Key.DirectionUp)
+        see("Back to the doors")
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        repeat(8) {   // about 130 ms, letting the screen react to each frame
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeByFrame()
+        }
+        fullHeight("closing")
+        rule.mainClock.autoAdvance = true
+    }
+
+    @Test fun movingAlongTheButtons() {
+        start(3)
+        press(Key.DirectionDown, Key.DirectionRight)
+        assertTrue(focusedText(), focusedText().contains("Clear"))
+        press(Key.DirectionRight, Key.DirectionLeft)
+        assertTrue(focusedText(), focusedText().contains("Vote"))
+        press(Key.DirectionUp, Key.DirectionRight)
+        assertTrue(focusedText(), focusedText().contains("Film 2"))
+    }
+
     @Test fun holdingOkRemovesADoor() {
         val list = start(3)
         assertTrue("starts on the first door", focusedText().contains("Film 1"))
